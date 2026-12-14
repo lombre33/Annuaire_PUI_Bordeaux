@@ -774,6 +774,7 @@ export function createPeopleIndex(rows, referenceMaps, etabFlags, columns = rows
   // L'index suivant, construit d'une lecture réussie, repart sans cette mémoire.
   const written = new Map();
   let byName = null;
+  const unlinkedRows = () => rows.filter(row => !isPendingRow(row) && (text(row.nom) || text(row.prenom)) && attachmentProblem(row, etabFlags));
   const current = row => (written.has(row.id) ? { ...row, [CONSENT_COLUMN]: written.get(row.id) } : row);
   const entry = source => {
     const row = current(source);
@@ -819,9 +820,13 @@ export function createPeopleIndex(rows, referenceMaps, etabFlags, columns = rows
     // Les fiches VALIDÉES dont la personne a accepté d'apparaître et qui ne s'affichent pas parce qu'aucun établissement n'est rattaché (la référence est
     // vide ou désigne une ligne qui n'existe pas) : un administrateur les rattache (1.47.0). Une fiche en attente n'en fait pas partie (c'est une demande).
     unlinkedFiches() {
-      return rows
-        .filter(row => !isPendingRow(row) && hasAccepted(current(row)) && (text(row.nom) || text(row.prenom)) && attachmentProblem(row, etabFlags))
-        .map(entry);
+      return unlinkedRows().filter(row => hasAccepted(current(row))).map(entry);
+    },
+    // Les mêmes fiches sans établissement, mais dont la personne n'a PAS (ou pas encore) accepté d'apparaître (1.47.1) : une ligne ajoutée à la main ou importée
+    // a souvent la case vide. Rattachée, elle resterait masquée ; un administrateur la retrouve pourtant ici, sans que la pastille les compte (un import peut
+    // en laisser des centaines).
+    unlinkedWithoutConsent() {
+      return unlinkedRows().filter(row => !hasAccepted(current(row))).map(entry);
     },
     // Les fiches validées d'un établissement que l'annuaire ne montre pas faute d'accord (1.46.0 ; depuis la 1.46.1, c'est aussi ce que devient la fiche d'une
     // personne qui part : le départ décoche `Accepte_apparaitre`), dans l'ordre des lignes de BDD : le responsable les relit pour en réactiver une. Une fiche

@@ -63,14 +63,15 @@ export function describeRequests(persons, etablissementRows = [], { twinsOf = ()
 }
 
 // Les fiches validées qui ne peuvent pas apparaître faute d'établissement (people.unlinkedFiches(), 1.47.0) : { id, name, email, fonction,
-// problem, twins } ; `problem` : 'missing' (aucun établissement) ou 'unknown' (la référence désigne une ligne qui n'existe pas).
+// problem, accepted, twins } ; `problem` : 'missing' (aucun établissement) ou 'unknown' (la référence désigne une ligne qui n'existe pas).
 export function describeUnlinked(persons, etabFlags, { twinsOf = () => [] } = {}) {
-  return persons.map(({ row, name }) => ({
+  return persons.map(({ row, name, status }) => ({
     id: row.id,
     name: name || 'Sans nom',
     email: text(row.email),
     fonction: text(row.Fonction),
     problem: attachmentProblem(row, etabFlags) ?? 'missing',
+    accepted: status?.accepted === true,
     twins: describeTwins(twinsOf(row.id))
   }));
 }
