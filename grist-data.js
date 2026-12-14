@@ -737,6 +737,21 @@ export function describeVisibility(row, referenceMaps, etabFlags) {
   };
 }
 
+// La clé de comparaison du nom d'une fiche (1.47.0) : prénom et nom sans casse, accents, tirets ni apostrophes, dans n'importe quel ordre
+// (« Marie-Claire Dupont » = « DUPONT Marie Claire »). '' quand il manque le prénom ou le nom : un nom seul ne désigne pas une personne.
+export function nameKey(row) {
+  if (!text(row?.prenom) || !text(row?.nom)) return '';
+  return [...new Set(normalizeForSearch(`${text(row.prenom)} ${text(row.nom)}`).split(' ').filter(Boolean))].sort().join(' ');
+}
+
+// Pourquoi l'établissement d'une fiche ne peut pas la faire apparaître : 'missing' (la référence est vide), 'unknown' (elle désigne une ligne
+// qui n'existe pas dans Etablissements), ou null (la fiche est rattachée à une ligne qui existe : fondateur, partenaire ou autre, ce n'est
+// pas ici la question). Les mêmes mots que describeVisibility (`etablissement`).
+export function attachmentProblem(row, etabFlags) {
+  if (isEmptyReference(row?.Etablissement)) return 'missing';
+  return etablissementFlags(row, etabFlags) ? null : 'unknown';
+}
+
 // Toutes les lignes de BDD, affichées ou non, retrouvables par adresse e-mail (la
 // personne connectée) ou par identifiant de ligne (la fiche qu'on veut modifier) :
 // c'est ce qui permet de dire à une personne pourquoi elle n'apparaît pas. Une
@@ -758,6 +773,7 @@ export function createPeopleIndex(rows, referenceMaps, etabFlags, columns = rows
   // a échoué : sans lui, l'interrupteur resterait sur l'ancien état et un deuxième clic réécrirait la même valeur.
   // L'index suivant, construit d'une lecture réussie, repart sans cette mémoire.
   const written = new Map();
+  let byName = null;
   const current = row => (written.has(row.id) ? { ...row, [CONSENT_COLUMN]: written.get(row.id) } : row);
   const entry = source => {
     const row = current(source);
@@ -784,6 +800,29 @@ export function createPeopleIndex(rows, referenceMaps, etabFlags, columns = rows
       return rows.filter(isPendingRow).map(entry);
     },
     hasPendingColumn: columns.includes(PENDING_COLUMN),
+    // Les AUTRES lignes de BDD qui portent le même nom (prénom et nom, nameKey) que la ligne `id`, adresse différente ou non : un doublon possible
+    // (1.47.0). Une personne qui a plusieurs adresses (université, laboratoire, organisme) se retrouve ainsi sur deux lignes.
+    twinsOf(id) {
+      if (!byName) {
+        byName = new Map();
+        rows.forEach(row => {
+          const key = nameKey(row);
+          if (!key) return;
+          if (!byName.has(key)) byName.set(key, []);
+          byName.get(key).push(row);
+        });
+      }
+      const row = byId.get(id);
+      const key = row ? nameKey(row) : '';
+      return key ? (byName.get(key) || []).filter(other => other.id !== id).map(entry) : [];
+    },
+    // Les fiches VALIDÉES dont la personne a accepté d'apparaître et qui ne s'affichent pas parce qu'aucun établissement n'est rattaché (la référence est
+    // vide ou désigne une ligne qui n'existe pas) : un administrateur les rattache (1.47.0). Une fiche en attente n'en fait pas partie (c'est une demande).
+    unlinkedFiches() {
+      return rows
+        .filter(row => !isPendingRow(row) && hasAccepted(current(row)) && (text(row.nom) || text(row.prenom)) && attachmentProblem(row, etabFlags))
+        .map(entry);
+    },
     // Les fiches validées d'un établissement que l'annuaire ne montre pas faute d'accord (1.46.0 ; depuis la 1.46.1, c'est aussi ce que devient la fiche d'une
     // personne qui part : le départ décoche `Accepte_apparaitre`), dans l'ordre des lignes de BDD : le responsable les relit pour en réactiver une. Une fiche
     // en attente de validation n'en fait pas partie (elle n'est pas encore une fiche).

@@ -1391,9 +1391,17 @@ a.btn {
   text-decoration: none;
 }
 
-/* La fenêtre « Demandes à valider » (1.45.0, requests-ui.js) : une ligne par demande, avec ses deux boutons. */
+/* La fenêtre « À traiter » (1.45.0, 1.47.0, requests-ui.js) : une entrée par demande ou par fiche, avec son choix d'établissement et ses boutons. */
 .dlg.requests-dlg {
   width: min(680px, calc(100vw - 32px));
+}
+.rq-section + .rq-section {
+  margin-top: 20px;
+}
+.rq-heading {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 800;
 }
 .rq-lead,
 .rq-empty {
@@ -1419,9 +1427,8 @@ a.btn {
 }
 .rq-item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px 16px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
   padding: 14px 16px;
   background: #fff;
   border: 1px solid var(--line);
@@ -1433,7 +1440,8 @@ a.btn {
 }
 .rq-mail,
 .rq-meta,
-.rq-domain {
+.rq-domain,
+.rq-problem {
   margin-top: 2px;
   font-size: 12.5px;
   overflow-wrap: anywhere;
@@ -1445,9 +1453,40 @@ a.btn {
 .rq-domain[data-tone="ok"] {
   color: var(--teal-deep);
 }
-.rq-domain[data-tone="warn"] {
+.rq-domain[data-tone="warn"],
+.rq-problem {
   color: #8f4519;
   font-weight: 700;
+}
+/* Un doublon possible : une autre fiche porte le même nom. */
+.rq-twins {
+  margin-top: 6px;
+  padding: 6px 10px;
+  color: #8f4519;
+  background: #fdf3ea;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+.rq-twins-lead {
+  margin: 0;
+  font-weight: 700;
+}
+.rq-twin-list {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+.rq-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.rq-etab {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 340px;
 }
 .rq-actions {
   display: flex;
@@ -1455,20 +1494,14 @@ a.btn {
   gap: 8px;
 }
 .rq-confirm {
-  grid-column: 1 / -1;
   margin: 0;
   color: var(--muted);
   font-size: 12.5px;
 }
 .rq-item .notice {
-  grid-column: 1 / -1;
   margin: 0;
 }
-@media (max-width: 599px) {
-  .rq-item {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
+
 
 .md {
   max-width: 80ch;

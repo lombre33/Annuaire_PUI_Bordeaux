@@ -226,6 +226,12 @@ function choosableRoles(options, row, referenceMaps) {
   return options.filter(option => (option.ids || [option.id]).some(id => current.has(id)) || normalize(option.label) !== normalize(member));
 }
 
+// Les établissements qu'un administrateur propose pour rattacher une fiche (1.47.0) : les mêmes que ceux d'un formulaire de profil (fondateurs et
+// partenaires), plus celui que la fiche porte déjà (`current`, un identifiant de ligne ou 0). Sans les indicateurs, tous.
+export function etablissementChoices(referenceMaps, etabFlags, current = 0) {
+  return choosableEtablissements(optionsOf('etablissement', referenceMaps), { Etablissement: current }, etabFlags);
+}
+
 // Ce qu'une référence simple propose : les établissements se restreignent (voir plus haut), les autres références proposent tout. (Les rôles,
 // une liste depuis la 1.42.0, se restreignent par choosableRoles.)
 function choosable(field, options, row, etabFlags, allowedEtablissements) {

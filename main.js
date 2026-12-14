@@ -25,11 +25,11 @@ import { createPendingColumn, createResponsibleColumn } from './schema.js';
 import { describeCreated, describeHiddenFiche, describePending, describePresence, describeUnknownAccount, setPresence, PresenceError } from './presence.js';
 import { describeGate } from './gate.js';
 import { createGatePanel } from './gate-ui.js';
-import { RequestError, approveRequest, describeRequests, refuseRequest } from './requests.js';
+import { RequestError, approveRequest, attachFiche, describeRequests, describeUnlinked, refuseRequest } from './requests.js';
 import { createRequestsDialog } from './requests-ui.js';
 import { createAccountBar } from './account-ui.js';
 import { createEmptyState, createStatusBanner } from './status-ui.js';
-import { rightsFor, profileFormModel, draftOf, diffProfile, describeChanges, blankFiche } from './profile.js';
+import { rightsFor, profileFormModel, draftOf, diffProfile, describeChanges, blankFiche, etablissementChoices } from './profile.js';
 import { PHOTO_UPLOAD_HINT, ProfileSaveError, createProfile, prepareCreation, prepareReview, saveProfile, unsavedLabels } from './profile-save.js';
 import { createProfileDialog } from './profile-ui.js';
 import { diffEtablissement, etablissementOf, etablissementRightsFor, peopleOfEtablissement, responsablesOf } from './etablissement.js';
@@ -186,7 +186,7 @@ const etablissementDialog = createEtablissementDialog(document.getElementById('e
 const gatePanelRoot = document.getElementById('gatePanel');
 const gatePanel = gatePanelRoot ? createGatePanel(gatePanelRoot, { onCreate: openCreation }) : null;
 const requestsDialogRoot = document.getElementById('requestsDialog');
-const requestsDialog = requestsDialogRoot ? createRequestsDialog(requestsDialogRoot, { list: currentRequests, decide: decideRequest }) : null;
+const requestsDialog = requestsDialogRoot ? createRequestsDialog(requestsDialogRoot, { list: currentRequests, listUnlinked: currentUnlinked, choices: requestChoices, decide: decideRequest }) : null;
 // La fenêtre du départ d'un·e collègue (1.46.0), ouverte depuis la fiche de l'établissement. Sans elle (index.html ancien), la fiche n'a pas la section.
 const departureDialogRoot = document.getElementById('departDialog');
 const departureDialog = departureDialogRoot ? createDepartureDialog(departureDialogRoot) : null;
@@ -520,7 +520,7 @@ function ensureColumns() {
 // décident (GRIST_SETUP.md).
 function refreshGate() {
   const gate = gatePanel
-    ? describeGate({ identity: state.identity, people: state.people, etablissementRows: state.etablissementRows, directoryFailed: state.directoryFailed, directoryRefused: state.directoryRefused })
+    ? describeGate({ identity: state.identity, people: state.people, etablissementRows: state.etablissementRows, etabFlags: state.etabFlags, directoryFailed: state.directoryFailed, directoryRefused: state.directoryRefused })
     : { open: true };
   state.gate = gate;
   if (gate.open) {
@@ -566,8 +566,9 @@ function refreshAccount() {
   }
   const persons = myPersons();
   const admin = isAdmin();
-  // Un administrateur voit le nombre de demandes en pastille sur « Mode admin », éteint ou non, et « Demandes à valider » une fois le mode allumé.
-  const adminActions = { admin, adminMode: state.adminMode, pending: admin ? state.people.pendingRequests().length : 0, requests: state.adminMode };
+  // Un administrateur voit le nombre de choses à traiter (demandes à valider, fiches sans établissement) en pastille sur « Mode admin », éteint ou non,
+  // et « À traiter » une fois le mode allumé.
+  const adminActions = { admin, adminMode: state.adminMode, pending: admin ? state.people.pendingRequests().length + state.people.unlinkedFiches().length : 0, requests: state.adminMode };
   if (persons.length === 0) {
     warnOnce('no-row', state.people.hasEmailColumn
       ? '[IDENTITE] Aucune ligne de BDD ne porte l\'adresse de la personne connectée : pas de bouton « Modifier mon profil ».'
@@ -612,26 +613,38 @@ function toggleAdminMode() {
 
 // Les demandes de fiche en attente, lues dans l'annuaire, avec ce qui aide à décider (requests.js).
 function currentRequests() {
-  return describeRequests(state.people?.pendingRequests() ?? [], state.etablissementRows);
+  return describeRequests(state.people?.pendingRequests() ?? [], state.etablissementRows, { twinsOf: id => state.people.twinsOf(id) });
+}
+
+// Les fiches validées dont la personne veut apparaître mais qui n'ont aucun établissement (1.47.0).
+function currentUnlinked() {
+  return describeUnlinked(state.people?.unlinkedFiches() ?? [], state.etabFlags, { twinsOf: id => state.people.twinsOf(id) });
+}
+
+// Les établissements qu'un administrateur choisit pour une demande ou une fiche (profile.js : les mêmes que dans un formulaire de profil).
+function requestChoices(item) {
+  return etablissementChoices(state.referenceMaps, state.etabFlags, item.attached ? item.etablissementId : 0);
 }
 
 // La phrase qui confirme une décision (requests-ui.js la lit sous le titre de la fenêtre), d'après ce que requests.js a fait.
 function requestMessage(result, request) {
   const who = request.name;
-  if (result.status === 'validated') return `La fiche de ${who} est validée.`;
+  if (result.status === 'validated') return result.corrected ? `La fiche de ${who} est validée, avec l'établissement que vous avez choisi.` : `La fiche de ${who} est validée.`;
+  if (result.status === 'attached') return `La fiche de ${who} est rattachée à son établissement.`;
   if (result.status === 'refused') return `La demande de ${who} est refusée et supprimée.`;
+  if (request.problem) return `La fiche de ${who} n'était plus à rattacher : un autre administrateur s'en est occupé.`;
   return `La demande de ${who} n'était plus à traiter : un autre administrateur s'en est occupé.`;
 }
 
 // Valide ou refuse une demande, puis relit l'annuaire. Fermé par défaut : seulement un administrateur qui a allumé le mode admin ; Grist, lui,
 // n'écrit que si ses règles d'accès le permettent. Les erreurs attendues (RequestError) portent une phrase française, les autres sont consignées.
-async function decideRequest(kind, request) {
+async function decideRequest(kind, request, { etablissement = null } = {}) {
   if (!isAdmin() || !state.adminMode) throw new Error('Seul un administrateur en mode admin peut traiter une demande.');
   let result;
   try {
-    result = kind === 'approve'
-      ? await approveRequest(window.grist.docApi, request)
-      : await refuseRequest(window.grist.docApi, request);
+    if (kind === 'approve') result = await approveRequest(window.grist.docApi, request, { etablissement });
+    else if (kind === 'attach') result = await attachFiche(window.grist.docApi, request, etablissement);
+    else result = await refuseRequest(window.grist.docApi, request);
   } catch (error) {
     if (error instanceof RequestError) throw error;
     console.error('[PROFIL] Erreur inattendue :', error);
@@ -642,7 +655,7 @@ async function decideRequest(kind, request) {
   return { message: requestMessage(result, request) + stale };
 }
 
-// Le bouton « Demandes à valider » (mode admin).
+// Le bouton « À traiter » (mode admin).
 function openRequests() {
   if (!isAdmin() || !state.adminMode || !requestsDialog) return;
   requestsDialog.open(() => { if (!accountBar.focusRequests()) elements.searchInput.focus(); });
