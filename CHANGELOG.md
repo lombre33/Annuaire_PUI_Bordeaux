@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.47.1 — « À traiter » retrouve aussi les fiches sans établissement dont la personne n'a pas accepté d'apparaître
+
+Retour d'Antoine du 14 décembre 2026, sur la 1.47.0 : sur la ligne de la personne d'un laboratoire, `En_attente_validation` et `Etablissement` sont **vides**. C'est donc une fiche **validée** (pas une demande) sans établissement, ajoutée à la main ou importée : exactement ce que la section « Fiches à rattacher » de la 1.47.0 doit montrer, **mais seulement quand la case `Accepte_apparaitre` est cochée**. Une ligne ajoutée à la main l'a souvent vide : l'administrateur ne l'aurait pas vue.
+
+- **Une section repliée « Autres fiches sans établissement (N) »** (`requests-ui.js`, `grist-data.js` : `unlinkedWithoutConsent()`). Mêmes entrées, même sélecteur, même « Rattacher » qui n'écrit **que** `Etablissement` ; une note dit que la personne n'a pas (encore) accepté d'apparaître et que sa fiche restera masquée tant que la case n'est pas cochée. Le sous-titre de la fenêtre la compte (« … · 1 autre fiche sans établissement »), **pas la pastille** de « Mode admin » : un import peut en laisser des centaines. Au plus 50 sont dessinées, comme les autres.
+- **Inchangé** : une demande en attente (case `En_attente_validation` cochée) reste une demande, même sans établissement (elle ne se valide qu'après un choix, 1.47.0) ; une fiche rattachée à une structure « autres » n'est listée nulle part.
+- **Le nombre de contacts et l'établissement de chaque fiche.** Les tests vérifient qu'après le rattachement d'une fiche sans accord le nombre de contacts **ne bouge pas** (elle reste masquée), qu'**un contact de plus** apparaît quand la personne accepte, et que la seule écriture est `Etablissement` de cette ligne.
+- **Tests.** `tests/people.test.mjs` (la liste et ses exclusions), `tests/requests.test.mjs` (la ligne ajoutée à la main, la demande sans établissement), `tests/e2e-validation.test.mjs` (la section repliée dans Chromium) ; `tests/fixtures.mjs` : `withoutUnlinked()` retire Eve et Fred de ces listes (plus de nom). La suite compte 1 555 tests.
+- **Ce que cette version ne garantit pas.** Rien n'est essayé dans le Grist d'Antoine. La section peut être longue au premier lancement si un import a laissé beaucoup de lignes sans établissement.
+- Fichiers : `constants.js` (`VERSION`), `grist-data.js`, `requests.js`, `requests-ui.js`, `main.js`, `dialogs.css`.
+
 ## 1.47.0 — Fenêtre « À traiter » : corriger l'établissement en validant, rattacher une fiche sans établissement, repérer un doublon ; un laboratoire reconnu sans établissement du PUI a un écran clair
 
 Demande d'Antoine du 14 décembre 2026 : « une personne a pu se connecter et créer sa fiche mais n'apparaît pas car pas reliée à un établissement : elle travaille dans un labo UB, le domaine de son e-mail est celui du labo, pas de l'UB. Comment traiter le cas le plus proprement possible, en anticipant d'autres cas ? » Puis : « sa fiche est en doublon (une ligne sous un autre e-mail était peut-être déjà là) et sa fiche n'apparaît pas dans les fiches à valider côté admin. »

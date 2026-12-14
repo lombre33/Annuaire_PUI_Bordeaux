@@ -186,7 +186,7 @@ const etablissementDialog = createEtablissementDialog(document.getElementById('e
 const gatePanelRoot = document.getElementById('gatePanel');
 const gatePanel = gatePanelRoot ? createGatePanel(gatePanelRoot, { onCreate: openCreation }) : null;
 const requestsDialogRoot = document.getElementById('requestsDialog');
-const requestsDialog = requestsDialogRoot ? createRequestsDialog(requestsDialogRoot, { list: currentRequests, listUnlinked: currentUnlinked, choices: requestChoices, decide: decideRequest }) : null;
+const requestsDialog = requestsDialogRoot ? createRequestsDialog(requestsDialogRoot, { list: currentRequests, listUnlinked: currentUnlinked, listSilent: currentUnlinkedWithoutConsent, choices: requestChoices, decide: decideRequest }) : null;
 // La fenêtre du départ d'un·e collègue (1.46.0), ouverte depuis la fiche de l'établissement. Sans elle (index.html ancien), la fiche n'a pas la section.
 const departureDialogRoot = document.getElementById('departDialog');
 const departureDialog = departureDialogRoot ? createDepartureDialog(departureDialogRoot) : null;
@@ -619,6 +619,11 @@ function currentRequests() {
 // Les fiches validées dont la personne veut apparaître mais qui n'ont aucun établissement (1.47.0).
 function currentUnlinked() {
   return describeUnlinked(state.people?.unlinkedFiches() ?? [], state.etabFlags, { twinsOf: id => state.people.twinsOf(id) });
+}
+
+// Les mêmes, dont la personne n'a pas accepté d'apparaître (1.47.1) : la fenêtre les range à part, la pastille ne les compte pas.
+function currentUnlinkedWithoutConsent() {
+  return describeUnlinked(state.people?.unlinkedWithoutConsent() ?? [], state.etabFlags, { twinsOf: id => state.people.twinsOf(id) });
 }
 
 // Les établissements qu'un administrateur choisit pour une demande ou une fiche (profile.js : les mêmes que dans un formulaire de profil).

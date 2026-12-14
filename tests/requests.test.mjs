@@ -27,7 +27,8 @@ async function world(options = {}) {
   return {
     ...fake, ...directory, tables,
     described: () => describeRequests(directory.people.pendingRequests(), directory.etablissementRows, { twinsOf }),
-    unlinked: () => describeUnlinked(directory.people.unlinkedFiches(), directory.etabFlags, { twinsOf })
+    unlinked: () => describeUnlinked(directory.people.unlinkedFiches(), directory.etabFlags, { twinsOf }),
+    silent: () => describeUnlinked(directory.people.unlinkedWithoutConsent(), directory.etabFlags, { twinsOf })
   };
 }
 const writes = w => w.calls.filter(call => ['AddRecord', 'UpdateRecord', 'RemoveRecord'].includes(call.action));
@@ -259,4 +260,41 @@ test('a person who already has a fiche under another address is signalled as a p
     'marie.curie@u-bordeaux.example validée', 'marie.curie@labo.example en attente'
   ]);
   assert.deepEqual(w.described().filter(item => item.name !== 'MARIE curie').map(item => item.twins), [[], []]);
+});
+
+// ===== 1.47.1 : une fiche sans établissement dont la personne n'a pas accepté d'apparaître se retrouve aussi =====
+
+test('a validated fiche added by hand (no establishment, no answer about appearing, not pending) is found apart, and attaching it writes the établissement only', async () => {
+  // Le cas de la personne d'un laboratoire : une ligne validée (case d'attente vide), sans établissement, dont l'accord n'a jamais été donné.
+  const tables = withFiche(withValidation(withIdentity()), { email: 'lina@labo.example', prenom: 'Lina', nom: 'Labo', Etablissement: 0, Accepte_apparaitre: null });
+  const w = await world({ tables });
+  const lina = w.silent().find(fiche => fiche.name === 'Lina Labo');
+  assert.deepEqual({ ...lina, id: undefined }, { id: undefined, name: 'Lina Labo', email: 'lina@labo.example', fonction: '', problem: 'missing', accepted: false, twins: [] });
+  assert.equal(w.unlinked().some(fiche => fiche.name === 'Lina Labo'), false, 'elle ne compte pas parmi celles qui veulent apparaître (pastille)');
+  assert.equal(w.described().some(request => request.name === 'Lina Labo'), false, 'ce n\'est pas une demande : la case d\'attente est vide');
+
+  const before = await loadDirectory(w.docApi, { log: quiet });
+  assert.deepEqual(await attachFiche(w.docApi, lina, 1, { log: quiet }), { status: 'attached' });
+  assert.deepEqual(writes(w).map(({ action, table, rowId, values }) => ({ action, table, rowId, values })), [{ action: 'UpdateRecord', table: 'BDD', rowId: lina.id, values: { Etablissement: 1 } }]);
+  // Rattachée mais sans accord : toujours masquée, le nombre de contacts ne bouge pas, l'établissement des autres fiches non plus.
+  const after = await loadDirectory(w.docApi, { log: quiet });
+  assert.deepEqual(namesOf(after.contacts), namesOf(before.contacts));
+  assert.equal(after.people.unlinkedWithoutConsent().some(person => person.name === 'Lina Labo'), false, 'plus rien à rattacher');
+  // Quand elle accepte d'apparaître, elle entre dans l'annuaire : un contact de plus, un seul.
+  w.tables.BDD.Accepte_apparaitre[w.tables.BDD.id.indexOf(lina.id)] = true;
+  const accepted = await loadDirectory(w.docApi, { log: quiet });
+  assert.deepEqual(namesOf(accepted.contacts), [...namesOf(before.contacts), 'Lina Labo'].sort());
+  assert.equal(accepted.contacts.find(contact => contact.nom === 'Labo').etablissement_label, 'CHU');
+});
+
+test('a pending request with no établissement at all is listed as a request, and cannot be validated without a choice', async () => {
+  const tables = withRequest(withValidation(withIdentity()), { email: 'marc@labo.example', prenom: 'Marc', nom: 'Demande', Etablissement: 0, Accepte_apparaitre: true });
+  const w = await world({ tables });
+  const marc = w.described().find(request => request.name === 'Marc Demande');
+  assert.deepEqual({ etablissement: marc.etablissement, etablissementId: marc.etablissementId, attached: marc.attached }, { etablissement: 'Sans établissement', etablissementId: 0, attached: false });
+  assert.equal(w.silent().some(fiche => fiche.name === 'Marc Demande'), false);
+  await assert.rejects(approveRequest(w.docApi, marc, { log: quiet }), error => error instanceof RequestError && /aucun établissement qui existe/.test(error.message));
+  assert.deepEqual(writes(w), []);
+  assert.deepEqual(await approveRequest(w.docApi, marc, { log: quiet, etablissement: 1 }), { status: 'validated', corrected: true });
+  assert.deepEqual(writes(w).map(call => call.values), [{ En_attente_validation: false, Etablissement: 1 }]);
 });

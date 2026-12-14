@@ -180,9 +180,10 @@ test('un administrateur sans fiche crée la sienne sans domaine ni validation : 
 
 // ===== Les administrateurs : la pastille et la fenêtre des demandes =====
 
-const withTwoRequests = () => withRequest(withRequest(withoutUnlinked(closedDirectory()), {
+const addTwoRequests = tables => withRequest(withRequest(tables, {
   email: 'zoe@chu-bordeaux.example', prenom: 'Zoé', nom: 'Nouvelle', Etablissement: 1, Fonction: 'Pharmacienne', Accepte_apparaitre: true
 }), { email: 'leo@chu-bordeaux.example', prenom: 'Léo', nom: 'Voisin', Etablissement: 2, Accepte_apparaitre: true });
+const withTwoRequests = () => addTwoRequests(withoutUnlinked(closedDirectory()));
 
 test('un administrateur voit le nombre de demandes en pastille sur « Mode admin » même éteint, et aucune demande n\'est une carte', { skip }, () =>
   withWidget({ tables: withTwoRequests(), user: ADMIN_EMAIL }, async ({ page }) => {
@@ -332,12 +333,7 @@ test('l\'administrateur change l\'établissement d\'une demande en la validant :
   }));
 
 // Le même document que withTwoRequests, avec Eve (aucun établissement) et Fred (un établissement qui n'existe pas) qui veulent apparaître.
-const withTwoRequestsAndTwoFiches = () => {
-  const tables = withTwoRequests();
-  tables.BDD.Accepte_apparaitre[tables.BDD.id.indexOf(5)] = true;
-  tables.BDD.Accepte_apparaitre[tables.BDD.id.indexOf(7)] = true;
-  return tables;
-};
+const withTwoRequestsAndTwoFiches = () => addTwoRequests(closedDirectory());
 
 test('les fiches sans établissement dont la personne veut apparaître sont listées à part, comptées dans la pastille, et « Rattacher » n\'écrit que l\'établissement', { skip }, () =>
   withWidget({ tables: withTwoRequestsAndTwoFiches(), user: ADMIN_EMAIL }, async ({ page, logs }) => {
@@ -397,6 +393,40 @@ test('le domaine d\'un laboratoire écrit sur la ligne de son établissement suf
     await profile.dialog(page).waitFor();
     await field(page, 'Etablissement').click();
     assert.deepEqual(await shownOptions(page, 'Etablissement'), ['CHU']);
+  });
+});
+
+test('une fiche sans établissement dont la personne n\'a pas accepté d\'apparaître est rangée à part, repliée, hors de la pastille, et se rattache aussi', { skip }, () => {
+  // Une ligne ajoutée à la main : validée, nommée, sans établissement, avec la case « Accepte d'apparaître » vide.
+  const tables = withoutUnlinked(closedDirectory());
+  const at = tables.BDD.id.indexOf(5);
+  tables.BDD.prenom[at] = 'Lina';
+  tables.BDD.nom[at] = 'Labo';
+  tables.BDD.Accepte_apparaitre[at] = null;
+  return withWidget({ tables, user: ADMIN_EMAIL }, async ({ page, logs }) => {
+    await waitForCards(page, 4);
+    const admin = page.locator('#accountBar .account-admin');
+    await admin.waitFor();
+    assert.equal(await admin.locator('.account-badge').isHidden(), true, 'la pastille ne les compte pas');
+    await admin.click();
+    await page.locator('#accountBar .account-requests').click();
+    await requests.dialog(page).waitFor();
+    assert.equal(await page.locator('#accountBar .account-requests').textContent(), 'À traiter');
+    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), '1 autre fiche sans établissement');
+    const more = page.locator('#requestsDialog details.rq-more');
+    assert.equal(await more.evaluate(node => node.open), false, 'repliée');
+    assert.equal(await more.locator('summary').textContent(), 'Autres fiches sans établissement (1)');
+    await more.locator('summary').click();
+    assert.equal(await more.locator('.rq-name').textContent(), 'Lina Labo');
+    assert.match(await more.locator('.rq-silent-note').textContent(), /n’a pas \(encore\) accepté d’apparaître/);
+    await chooseEtablissement(page, 'fiche-5', 'CHU');
+    await more.getByRole('button', { name: 'Rattacher', exact: true }).click();
+    await page.locator('#requestsDialog .rq-done').waitFor();
+    assert.equal(await page.locator('#requestsDialog .rq-done').textContent(), 'La fiche de Lina Labo est rattachée à son établissement.');
+    assert.deepEqual((await bddCalls(page)).map(({ action, rowId, values }) => ({ action, rowId, values })), [{ action: 'UpdateRecord', rowId: 5, values: { Etablissement: 1 } }]);
+    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), 'Rien à traiter');
+    assert.equal(await cards(page).count(), 4, 'sans accord, la fiche rattachée reste masquée');
+    assert.deepEqual(await Promise.all(logs.errors), []);
   });
 });
 

@@ -326,12 +326,17 @@ export function withValidation(tables = sampleTables(), { pending = {} } = {}) {
 }
 
 // L'exemple a deux fiches qui veulent apparaître et n'ont aucun établissement qui existe : Eve (aucun) et Fred (une ligne qui n'existe pas). Depuis la
-// 1.47.0 l'administrateur les voit à rattacher (pastille de « Mode admin », fenêtre « À traiter »). Ce jeu-ci les fait renoncer d'apparaître : le reste de
-// l'exemple (cartes, nombre de contacts) ne change pas, et il n'y a rien à rattacher.
+// 1.47.0 l'administrateur les voit à rattacher (pastille de « Mode admin », fenêtre « À traiter »), et depuis la 1.47.1 même sans leur accord (section repliée).
+// Ce jeu-ci les retire de ces listes sans toucher au reste de l'exemple (cartes, nombre de contacts) : elles n'ont plus de nom, comme la ligne 8, et ne sont
+// personne.
 export function withoutUnlinked(tables = sampleTables()) {
   const copy = structuredClone(tables);
-  copy.BDD.Accepte_apparaitre[copy.BDD.id.indexOf(5)] = false;
-  copy.BDD.Accepte_apparaitre[copy.BDD.id.indexOf(7)] = false;
+  [5, 7].forEach(id => {
+    const at = copy.BDD.id.indexOf(id);
+    copy.BDD.Accepte_apparaitre[at] = false;
+    copy.BDD.prenom[at] = '';
+    copy.BDD.nom[at] = '';
+  });
   return copy;
 }
 

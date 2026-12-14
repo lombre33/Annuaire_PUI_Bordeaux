@@ -184,4 +184,27 @@ test('unlinkedFiches counts the fiches nobody sees for want of an établissement
   // Eve retire son accord : elle ne veut plus apparaître, il n'y a plus rien à rattacher pour elle.
   people.rememberConsent([5], false);
   assert.deepEqual(people.unlinkedFiches().map(person => person.name), ['Fred Inconnu']);
+  // Elle n'est pas perdue pour autant : l'administrateur la retrouve parmi celles dont la personne n'a pas accepté (1.47.1).
+  assert.deepEqual(people.unlinkedWithoutConsent().map(person => person.name), ['Eve Sans']);
+});
+
+test('unlinkedWithoutConsent finds the validated fiches with no établissement whose person never answered or refused, and never a pending request', async () => {
+  const tables = sampleTables();
+  // Une ligne ajoutée à la main : validée (aucune case d'attente), nommée, sans établissement et sans réponse sur l'accord.
+  tables.BDD.id.push(60);
+  Object.keys(tables.BDD).filter(key => key !== 'id').forEach(key => tables.BDD[key].push(Array.isArray(tables.BDD[key][0]) ? ['L'] : typeof tables.BDD[key][0] === 'number' ? 0 : ''));
+  const at = tables.BDD.id.indexOf(60);
+  tables.BDD.prenom[at] = 'Lina';
+  tables.BDD.nom[at] = 'Labo';
+  tables.BDD.email[at] = 'lina@labo.example';
+  tables.BDD.Accepte_apparaitre[at] = null;
+  tables.BDD.En_attente_validation = tables.BDD.id.map(() => false);
+  const { people } = await directory(tables);
+  assert.deepEqual(people.unlinkedWithoutConsent().map(person => person.name), ['Lina Labo']);
+  assert.deepEqual(people.unlinkedFiches().map(person => person.name), ['Eve Sans', 'Fred Inconnu'], 'ceux qui veulent apparaître restent seuls dans l\'autre liste');
+  // Une demande en attente sans établissement n'est ni l'une ni l'autre : c'est une demande.
+  tables.BDD.En_attente_validation[at] = true;
+  const pending = (await directory(tables)).people;
+  assert.deepEqual(pending.unlinkedWithoutConsent(), []);
+  assert.deepEqual(pending.pendingRequests().map(person => person.name), ['Lina Labo']);
 });

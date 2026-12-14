@@ -13,10 +13,13 @@ export const UNLINKED_LIMIT = 50;
 
 const plural = (count, one, many) => `${count} ${count > 1 ? many : one}`;
 
-const COUNT_TEXT = (requests, unlinked) => {
-  if (requests + unlinked === 0) return 'Rien à traiter';
-  return [requests > 0 && plural(requests, 'demande à valider', 'demandes à valider'), unlinked > 0 && plural(unlinked, 'fiche à rattacher', 'fiches à rattacher')]
-    .filter(Boolean).join(' · ');
+const COUNT_TEXT = (requests, unlinked, silent) => {
+  if (requests + unlinked + silent === 0) return 'Rien à traiter';
+  return [
+    requests > 0 && plural(requests, 'demande à valider', 'demandes à valider'),
+    unlinked > 0 && plural(unlinked, 'fiche à rattacher', 'fiches à rattacher'),
+    silent > 0 && plural(silent, 'autre fiche sans établissement', 'autres fiches sans établissement')
+  ].filter(Boolean).join(' · ');
 };
 
 // Ce que le domaine de l'adresse dit de la demande (requests.js, describeRequests) : une alerte à lire avant de valider, ou rien.
@@ -57,15 +60,18 @@ function identityOf(item, lines = []) {
 
 // `dialog` : le <dialog> de index.html. Renvoie { open, refresh }.
 //   list()            les demandes en attente (describeRequests)
-//   listUnlinked()    les fiches validées sans établissement (describeUnlinked)
+//   listUnlinked()    les fiches validées sans établissement dont la personne veut apparaître (describeUnlinked)
+//   listSilent()      les fiches validées sans établissement dont la personne n'a pas accepté d'apparaître (1.47.1) : rangées à part, repliées
 //   choices(item)     les établissements que l'administrateur peut choisir : [{ id, label }] (profile.js, etablissementChoices)
 //   decide(kind, item, { etablissement })
 //                     'approve', 'refuse' ou 'attach' ; `etablissement` : l'identifiant choisi, ou null quand il n'a rien changé. Rend { message }
 //                     et lève une erreur dont le message est lisible ; main.js relit l'annuaire ensuite.
-export function createRequestsDialog(dialog, { list, listUnlinked = () => [], choices = () => [], decide }) {
+export function createRequestsDialog(dialog, { list, listUnlinked = () => [], listSilent = () => [], choices = () => [], decide }) {
   let busy = false;
   let returnFocus = null;
   let announcement = '';
+  // La section des fiches sans accord est repliée ; ce que l'administrateur en a fait survit au redessin qui suit une décision.
+  let silentOpen = false;
   // L'établissement choisi pour chaque entrée (clé : « request-12 » ou « fiche-12 »), tant que la fenêtre reste ouverte et que l'entrée existe.
   const picked = new Map();
   let pickers = [];
@@ -73,6 +79,7 @@ export function createRequestsDialog(dialog, { list, listUnlinked = () => [], ch
   dialog.addEventListener('close', () => {
     shell.reset();
     announcement = '';
+    silentOpen = false;
     picked.clear();
     const target = returnFocus;
     returnFocus = null;
@@ -151,6 +158,7 @@ function controlsOf(chooser, actions) {
     const chooser = etablissementPicker(fiche, key, 0);
     const identity = identityOf(fiche);
     identity.append(el('p', 'rq-problem', PROBLEM_TEXT[fiche.problem] ?? PROBLEM_TEXT.missing));
+    if (!fiche.accepted) identity.append(el('p', 'rq-silent-note', 'Cette personne n’a pas (encore) accepté d’apparaître dans l’annuaire : rattachée, sa fiche restera masquée tant que la case « Accepte d’apparaître » n’est pas cochée.'));
     if (fiche.twins.length > 0) identity.append(twinsNote(fiche.twins));
     const attach = button('Rattacher', 'btn btn-ok', () => {
       const chosen = chooser.current();
@@ -167,6 +175,21 @@ function controlsOf(chooser, actions) {
     return li;
   }
 
+  // Les fiches sans établissement dont la personne n'a pas accepté d'apparaître : repliées, non comptées dans la pastille.
+  function silentSection(silent, { error }) {
+    const box = el('details', 'rq-section rq-more');
+    box.open = silentOpen;
+    box.addEventListener('toggle', () => { silentOpen = box.open; });
+    box.append(el('summary', 'rq-heading', `Autres fiches sans établissement (${silent.length})`));
+    box.append(el('p', 'rq-lead', 'Ces personnes n’ont pas accepté d’apparaître (une ligne ajoutée à la main ou importée a souvent la case vide). Rattacher leur fiche la met en ordre, mais elle reste masquée tant que la personne n’a pas accepté.'));
+    const ul = el('ul', 'rq-list');
+    ul.append(...silent.slice(0, UNLINKED_LIMIT).map(fiche => ficheItem(fiche, { error })));
+    box.append(ul);
+    const rest = silent.length - UNLINKED_LIMIT;
+    if (rest > 0) box.append(el('p', 'rq-lead', `Et ${plural(rest, 'autre fiche', 'autres fiches')} : elles viendront après celles-ci.`));
+    return box;
+  }
+
   function section(title, count, lead, items) {
     const box = el('section', 'rq-section');
     const heading = el('h3', 'rq-heading', `${title} (${count})`);
@@ -180,18 +203,19 @@ function controlsOf(chooser, actions) {
   function render({ confirming = null, error = null } = {}) {
     const requests = list();
     const unlinked = listUnlinked();
+    const silent = listSilent();
     pickers = [];
     // Une entrée qui n'existe plus ne garde pas son choix.
-    const live = new Set([...requests.map(request => `request-${request.id}`), ...unlinked.map(fiche => `fiche-${fiche.id}`)]);
+    const live = new Set([...requests.map(request => `request-${request.id}`), ...unlinked.map(fiche => `fiche-${fiche.id}`), ...silent.map(fiche => `fiche-${fiche.id}`)]);
     [...picked.keys()].filter(key => !live.has(key)).forEach(key => picked.delete(key));
-    shell.setHeading('À traiter', COUNT_TEXT(requests.length, unlinked.length));
+    shell.setHeading('À traiter', COUNT_TEXT(requests.length, unlinked.length, silent.length));
     const parts = [];
     if (announcement) {
       const done = el('p', 'rq-done', announcement);
       done.setAttribute('role', 'status');
       parts.push(done);
     }
-    if (requests.length + unlinked.length === 0) {
+    if (requests.length + unlinked.length + silent.length === 0) {
       parts.push(el('p', 'rq-empty', 'Il n’y a rien à traiter pour le moment : aucune demande à valider et aucune fiche sans établissement.'));
     }
     if (requests.length > 0) {
@@ -208,6 +232,7 @@ function controlsOf(chooser, actions) {
       if (rest > 0) box.append(el('p', 'rq-lead', `Et ${plural(rest, 'autre fiche', 'autres fiches')} : elles viendront après celles-ci.`));
       parts.push(box);
     }
+    if (silent.length > 0) parts.push(silentSection(silent, { error }));
     shell.body.replaceChildren(...parts);
     shell.showActions(button('Fermer', 'btn', shell.close));
   }

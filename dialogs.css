@@ -1476,6 +1476,18 @@ a.btn {
   padding-left: 18px;
   overflow-wrap: anywhere;
 }
+/* Les fiches sans établissement dont la personne n'a pas accepté d'apparaître (1.47.1) : repliées. */
+.rq-more > summary {
+  cursor: pointer;
+}
+.rq-more[open] > summary {
+  margin-bottom: 6px;
+}
+.rq-silent-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
 .rq-controls {
   display: flex;
   flex-wrap: wrap;
