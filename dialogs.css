@@ -1476,7 +1476,27 @@ a.btn {
   padding-left: 18px;
   overflow-wrap: anywhere;
 }
-/* Les fiches sans établissement dont la personne n'a pas accepté d'apparaître (1.47.1) : repliées. */
+/* La recherche (1.47.2) : reste en haut pendant qu'on fait défiler les listes ; les marges négatives la collent aux bords du corps de la fenêtre. */
+.rq-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: -18px -22px 14px;
+  padding: 12px 22px 6px;
+  background: #fff;
+}
+.rq-search .pick-search {
+  margin-bottom: 0;
+}
+.rq-found {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.rq-found:empty {
+  display: none;
+}
+/* Les fiches sans établissement dont la personne n'a pas accepté d'apparaître (1.47.1) : repliées ; masquées depuis la 1.47.2 aussi. */
 .rq-more > summary {
   cursor: pointer;
 }

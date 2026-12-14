@@ -412,10 +412,10 @@ test('une fiche sans établissement dont la personne n\'a pas accepté d\'appara
     await page.locator('#accountBar .account-requests').click();
     await requests.dialog(page).waitFor();
     assert.equal(await page.locator('#accountBar .account-requests').textContent(), 'À traiter');
-    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), '1 autre fiche sans établissement');
+    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), '1 fiche masquée sans établissement');
     const more = page.locator('#requestsDialog details.rq-more');
     assert.equal(await more.evaluate(node => node.open), false, 'repliée');
-    assert.equal(await more.locator('summary').textContent(), 'Autres fiches sans établissement (1)');
+    assert.equal(await more.locator('summary').textContent(), 'Fiches masquées sans établissement (1)');
     await more.locator('summary').click();
     assert.equal(await more.locator('.rq-name').textContent(), 'Lina Labo');
     assert.match(await more.locator('.rq-silent-note').textContent(), /n’a pas \(encore\) accepté d’apparaître/);
@@ -426,6 +426,107 @@ test('une fiche sans établissement dont la personne n\'a pas accepté d\'appara
     assert.deepEqual((await bddCalls(page)).map(({ action, rowId, values }) => ({ action, rowId, values })), [{ action: 'UpdateRecord', rowId: 5, values: { Etablissement: 1 } }]);
     assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), 'Rien à traiter');
     assert.equal(await cards(page).count(), 4, 'sans accord, la fiche rattachée reste masquée');
+    assert.deepEqual(await Promise.all(logs.errors), []);
+  });
+});
+
+// ===== 1.47.2 : chercher dans « À traiter », et masquer une fiche qui n'a pas à figurer dans l'annuaire =====
+
+test('la recherche de « À traiter » filtre les trois listes sur le nom, l\'adresse et l\'établissement, sans perdre le focus ni les décisions possibles', { skip }, () => {
+  // Une fiche sans établissement dont la case est vide (Lina) : elle est dans la section repliée, que la recherche ouvre.
+  const tables = addTwoRequests(closedDirectory());
+  const at = tables.BDD.id.indexOf(5);
+  tables.BDD.prenom[at] = 'Eve';
+  tables.BDD.nom[at] = 'Sans';
+  const lina = tables.BDD.id.indexOf(7);
+  tables.BDD.prenom[lina] = 'Lina';
+  tables.BDD.nom[lina] = 'Labo';
+  tables.BDD.Accepte_apparaitre[lina] = null;
+  return withWidget({ tables, user: ADMIN_EMAIL }, async ({ page, logs }) => {
+    await openToTreat(page);
+    const search = page.locator('#requestsDialog .rq-search input');
+    const names = () => page.locator('#requestsDialog .rq-name:visible').allTextContents(); // ce que l'on voit : une section repliée ne compte pas
+    const heads = () => page.locator('#requestsDialog .rq-heading').allTextContents();
+    assert.deepEqual(await names(), ['Zoé Nouvelle', 'Léo Voisin', 'Eve Sans']);
+    assert.equal(await page.locator('#requestsDialog .rq-found').textContent(), '', 'rien tant que rien n\'est tapé');
+    const more = page.locator('#requestsDialog details.rq-more');
+    assert.equal(await more.evaluate(node => node.open), false, 'la section des fiches masquées est repliée');
+
+    // Casse et accents ignorés, un mot de l'adresse suffit.
+    await search.pressSequentially('LEO');
+    assert.deepEqual(await names(), ['Léo Voisin']);
+    assert.deepEqual(await heads(), ['Demandes à valider (1 sur 2)']);
+    assert.equal(await page.locator('#requestsDialog .rq-found').textContent(), '1 résultat');
+    assert.equal(await search.evaluate(node => node === document.activeElement), true, 'le champ garde le focus pendant la frappe');
+    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), '2 demandes à valider · 1 fiche à rattacher · 1 fiche masquée sans établissement', 'le titre garde les totaux');
+
+    // Plusieurs mots, dans n'importe quel ordre ; l'établissement compte aussi.
+    await search.fill('voisin leo');
+    assert.deepEqual(await names(), ['Léo Voisin']);
+    await search.fill('ubm');
+    assert.deepEqual(await names(), ['Léo Voisin'], 'Léo demande l\'UBM');
+    await search.fill('zoe@chu');
+    assert.deepEqual(await names(), ['Zoé Nouvelle'], 'l\'adresse compte');
+
+    // Une fiche de la section repliée : la recherche l'ouvre, et la vide la referme comme avant.
+    await search.fill('lina');
+    assert.deepEqual(await names(), ['Lina Labo']);
+    assert.equal(await more.evaluate(node => node.open), true, 'une recherche qui y trouve quelqu\'un l\'ouvre');
+    assert.deepEqual(await heads(), ['Fiches masquées sans établissement (1 sur 1)']);
+
+    await search.fill('personne ne porte ce nom');
+    assert.deepEqual(await names(), []);
+    assert.equal(await page.locator('#requestsDialog .rq-found').textContent(), 'Aucun résultat');
+    assert.equal(await page.locator('#requestsDialog .rq-empty').textContent(), 'Aucune demande ni aucune fiche ne correspond à cette recherche.');
+    assert.equal(await search.isVisible(), true, 'le champ reste là pour corriger la recherche');
+
+    await search.fill('');
+    assert.deepEqual(await names(), ['Zoé Nouvelle', 'Léo Voisin', 'Eve Sans']);
+    assert.equal(await more.evaluate(node => node.open), false, 'la section est refermée comme avant la recherche');
+    assert.deepEqual(await heads(), ['Demandes à valider (2)', 'Fiches à rattacher (1)', 'Fiches masquées sans établissement (1)']);
+
+    // Décider depuis une liste filtrée marche : les mêmes boutons, la même écriture.
+    await search.fill('zoe');
+    await page.locator('#requestsDialog .rq-item').first().getByRole('button', { name: 'Valider', exact: true }).click();
+    await page.locator('#requestsDialog .rq-done').waitFor();
+    assert.deepEqual((await bddCalls(page)).map(({ action, rowId, values }) => ({ action, rowId, values })), [{ action: 'UpdateRecord', rowId: 13, values: { En_attente_validation: false } }]);
+    assert.equal(await search.inputValue(), 'zoe', 'la recherche survit à la décision');
+    assert.deepEqual(await Promise.all(logs.errors), []);
+  });
+});
+
+test('« Masquer » décoche « Accepte d\'apparaître » d\'une fiche sans établissement : une seule écriture, la fiche quitte la liste et la pastille, le nombre de contacts ne bouge pas', { skip }, () => {
+  const tables = withoutUnlinked(closedDirectory());
+  const at = tables.BDD.id.indexOf(5);
+  tables.BDD.prenom[at] = 'Eve';
+  tables.BDD.nom[at] = 'Sans';
+  tables.BDD.Accepte_apparaitre[at] = true;
+  const other = tables.BDD.id.indexOf(7);
+  tables.BDD.prenom[other] = 'Fred';
+  tables.BDD.nom[other] = 'Inconnu';
+  tables.BDD.Accepte_apparaitre[other] = true;
+  return withWidget({ tables, user: ADMIN_EMAIL }, async ({ page, logs }) => {
+    await openToTreat(page);
+    assert.equal(await page.locator('#accountBar .account-badge').textContent(), '2');
+    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), '2 fiches à rattacher');
+    const eve = page.locator('#requestsDialog .rq-item').filter({ hasText: 'Eve Sans' });
+    assert.deepEqual(await eve.locator('.rq-actions .btn').allTextContents(), ['Rattacher', 'Masquer']);
+    await eve.getByRole('button', { name: 'Masquer', exact: true }).click();
+    await page.locator('#requestsDialog .rq-done').waitFor();
+    assert.equal(await page.locator('#requestsDialog .rq-done').textContent(), 'La fiche de Eve Sans est masquée\u00a0: «\u00a0Accepte d\'apparaître\u00a0» est décoché dans BDD. Elle est dans les fiches masquées sans établissement.');
+    assert.deepEqual((await bddCalls(page)).map(({ action, rowId, values }) => ({ action, rowId, values })), [{ action: 'UpdateRecord', rowId: 5, values: { Accepte_apparaitre: false } }]);
+    assert.equal(await page.evaluate(() => window.__tables.BDD.Accepte_apparaitre[4]), false);
+    assert.equal(await page.evaluate(() => window.__tables.BDD.Etablissement[4]), 0, 'l\'établissement n\'est pas touché');
+    // Plus dans « Fiches à rattacher » ni dans la pastille ; dans la section repliée, sans « Masquer ».
+    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), '1 fiche à rattacher · 1 fiche masquée sans établissement');
+    assert.equal(await page.locator('#accountBar .account-badge').textContent(), '1');
+    assert.deepEqual(await page.locator('#requestsDialog .rq-heading').allTextContents(), ['Fiches à rattacher (1)', 'Fiches masquées sans établissement (1)']);
+    const more = page.locator('#requestsDialog details.rq-more');
+    assert.equal(await more.evaluate(node => node.open), false);
+    await more.locator('summary').click();
+    assert.equal(await more.locator('.rq-name').textContent(), 'Eve Sans');
+    assert.deepEqual(await more.locator('.rq-actions .btn').allTextContents(), ['Rattacher'], 'déjà masquée : rien à masquer de plus');
+    assert.equal((await cards(page).count()), 4, 'aucun contact de plus ni de moins');
     assert.deepEqual(await Promise.all(logs.errors), []);
   });
 });

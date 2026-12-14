@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from './support/assert.mjs';
-import { RequestError, approveRequest, attachFiche, describeRequests, describeUnlinked, refuseRequest } from '../requests.js';
+import { RequestError, approveRequest, attachFiche, describeRequests, describeUnlinked, hideFiche, refuseRequest } from '../requests.js';
 import { loadDirectory } from '../grist-data.js';
 import { createFakeGrist } from './support/fake-grist.js';
 import { logged, quiet } from './support/logs.mjs';
@@ -297,4 +297,44 @@ test('a pending request with no établissement at all is listed as a request, an
   assert.deepEqual(writes(w), []);
   assert.deepEqual(await approveRequest(w.docApi, marc, { log: quiet, etablissement: 1 }), { status: 'validated', corrected: true });
   assert.deepEqual(writes(w).map(call => call.values), [{ En_attente_validation: false, Etablissement: 1 }]);
+});
+
+// ===== 1.47.2 : masquer une fiche sans établissement =====
+
+test('hideFiche writes only the case « Accepte d\'apparaître », leaves the établissement alone, moves the fiche to the masked ones and changes no contact', async () => {
+  const w = await world({ tables: withValidation(withIdentity()) });
+  const before = await loadDirectory(w.docApi, { log: quiet });
+  const [eve] = w.unlinked();
+  assert.equal(eve.accepted, true);
+  assert.deepEqual(await hideFiche(w.docApi, eve, { log: quiet }), { status: 'hidden' });
+  assert.deepEqual(writes(w).map(({ action, table, rowId, values }) => ({ action, table, rowId, values })),
+    [{ action: 'UpdateRecord', table: 'BDD', rowId: 5, values: { Accepte_apparaitre: false } }]);
+  const after = await loadDirectory(w.docApi, { log: quiet });
+  assert.deepEqual(namesOf(after.contacts), namesOf(before.contacts), 'elle n\'apparaissait pas : le nombre de contacts ne bouge pas');
+  assert.deepEqual(after.people.unlinkedFiches().map(person => person.name), ['Fred Inconnu']);
+  const masked = describeUnlinked(after.people.unlinkedWithoutConsent(), after.etabFlags);
+  assert.deepEqual(masked.map(fiche => [fiche.name, fiche.accepted, fiche.problem]), [['Eve Sans', false, 'missing']]);
+  assert.equal(w.tables.BDD.Etablissement[4], 0);
+  const was = etablissementsOf(withValidation(withIdentity()));
+  assert.deepEqual(etablissementsOf(w.tables), was);
+});
+
+test('hideFiche writes nothing when the fiche was dealt with meanwhile, and says so when Grist refuses', async () => {
+  const w = await world({ tables: withValidation(withIdentity()) });
+  const [eve, fred] = w.unlinked();
+  w.tables.BDD.Etablissement[4] = 1; // un autre administrateur a rattaché Eve : elle apparaît, on ne la masque pas
+  assert.deepEqual(await hideFiche(w.docApi, eve, { log: quiet }), { status: 'done' });
+  w.tables.BDD.Accepte_apparaitre[6] = false; // Fred est déjà masqué
+  assert.deepEqual(await hideFiche(w.docApi, fred, { log: quiet }), { status: 'done' });
+  await w.docApi.applyUserActions([['RemoveRecord', 'BDD', 7]]);
+  assert.deepEqual(await hideFiche(w.docApi, fred, { log: quiet }), { status: 'gone' });
+  assert.equal(writes(w).length, 1, 'seule la suppression simulée ci-dessus est passée');
+  const requests = await world();
+  const [zoe] = requests.described();
+  requests.tables.BDD.Etablissement[12] = 0;
+  assert.deepEqual(await hideFiche(requests.docApi, zoe, { log: quiet }), { status: 'done' }, 'une demande en attente n\'est pas une fiche : on la refuse ou on la valide');
+  assert.deepEqual(writes(requests), []);
+  const denied = await world({ tables: withValidation(withIdentity()), denyWrites: ['BDD'] });
+  await assert.rejects(hideFiche(denied.docApi, denied.unlinked()[0], { log: quiet }), error => error instanceof RequestError && /Grist a refusé/.test(error.message));
+  assert.equal(denied.tables.BDD.Accepte_apparaitre[4], true);
 });

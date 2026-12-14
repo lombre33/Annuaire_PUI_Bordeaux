@@ -3,7 +3,7 @@
 // que l'administrateur lit (la liste des demandes, avec ce qui aide à décider) et ce qu'il écrit : valider (la case passe à faux) ou refuser
 // (la ligne est supprimée). Aucun DOM ; requests-ui.js dessine la fenêtre. Les écritures ne sont que des lignes de BDD, jamais une table.
 
-import { ETABLISSEMENT_DOMAIN_COLUMN, ETABLISSEMENT_TABLE, MAIN_TABLE, PENDING_COLUMN } from './constants.js';
+import { CONSENT_COLUMN, ETABLISSEMENT_DOMAIN_COLUMN, ETABLISSEMENT_TABLE, MAIN_TABLE, PENDING_COLUMN } from './constants.js';
 import { attachmentProblem, etablissementFlagsFromRows, refId, tableToRows, text } from './grist-data.js';
 import { classifyWriteError } from './presence.js';
 import { domainMatches, domainsOf, emailDomain } from './domains.js';
@@ -132,10 +132,9 @@ export async function approveRequest(docApi, request, { log = console, etablisse
   return { status: 'validated', corrected: 'Etablissement' in values };
 }
 
-// Rattache une fiche validée qui n'a pas d'établissement (1.47.0) : relit la ligne, vérifie qu'elle n'est toujours ni en attente ni rattachée à
-// une ligne qui existe, puis n'écrit QUE la référence `Etablissement`. Renvoie { status: 'attached' }, ou 'gone' (la ligne n'existe plus) / 'done'
-// (un autre administrateur l'a déjà rattachée, ou c'est une demande en attente : rien n'est écrit). Lève une RequestError.
-export async function attachFiche(docApi, fiche, etablissement, { log = console } = {}) {
+// Relit BDD et Etablissements avant d'écrire sur une fiche validée sans établissement. Renvoie { row, etabFlags } (la ligne telle que Grist l'a maintenant), ou
+// null quand la ligne n'existe plus. Lève une RequestError.
+async function readFiche(docApi, fiche, log) {
   let table;
   let etabRows;
   try {
@@ -145,12 +144,32 @@ export async function attachFiche(docApi, fiche, etablissement, { log = console 
     throw new RequestError(FAILURES.read, error);
   }
   const row = tableToRows(table).find(candidate => candidate.id === fiche.id);
-  if (!row) return { status: 'gone' };
-  const etabFlags = etablissementFlagsFromRows(tableToRows(etabRows));
-  if (row[PENDING_COLUMN] === true || !attachmentProblem(row, etabFlags)) return { status: 'done' };
+  return row ? { row, etabFlags: etablissementFlagsFromRows(tableToRows(etabRows)) } : null;
+}
+
+// Rattache une fiche validée qui n'a pas d'établissement (1.47.0) : relit la ligne, vérifie qu'elle n'est toujours ni en attente ni rattachée à
+// une ligne qui existe, puis n'écrit QUE la référence `Etablissement`. Renvoie { status: 'attached' }, ou 'gone' (la ligne n'existe plus) / 'done'
+// (un autre administrateur l'a déjà rattachée, ou c'est une demande en attente : rien n'est écrit). Lève une RequestError.
+export async function attachFiche(docApi, fiche, etablissement, { log = console } = {}) {
+  const found = await readFiche(docApi, fiche, log);
+  if (!found) return { status: 'gone' };
+  if (found.row[PENDING_COLUMN] === true || !attachmentProblem(found.row, found.etabFlags)) return { status: 'done' };
   await checkEtablissement(docApi, etablissement, log);
   await write(docApi, ['UpdateRecord', MAIN_TABLE, fiche.id, { Etablissement: etablissement }], log);
   return { status: 'attached' };
+}
+
+// Masque une fiche validée sans établissement (1.47.2) : relit la ligne, vérifie qu'elle est toujours validée, sans établissement et cochée « Accepte
+// d'apparaître », puis n'écrit QUE cette case, à faux. Rien n'est supprimé ; la fiche passe dans les fiches masquées de « À traiter » (la personne, ou
+// un administrateur dans Grist, peut recocher la case). Renvoie { status: 'hidden' }, ou 'gone' / 'done' (déjà masquée, rattachée entre-temps, ou
+// demande en attente : rien n'est écrit, pour ne jamais masquer une fiche qu'un autre administrateur vient de rendre visible). Lève une RequestError.
+export async function hideFiche(docApi, fiche, { log = console } = {}) {
+  const found = await readFiche(docApi, fiche, log);
+  if (!found) return { status: 'gone' };
+  const { row, etabFlags } = found;
+  if (row[PENDING_COLUMN] === true || !attachmentProblem(row, etabFlags) || row[CONSENT_COLUMN] !== true) return { status: 'done' };
+  await write(docApi, ['UpdateRecord', MAIN_TABLE, fiche.id, { [CONSENT_COLUMN]: false }], log);
+  return { status: 'hidden' };
 }
 
 // Refuse la demande : la ligne est supprimée (la personne peut redemander). Renvoie { status: 'refused' }, ou 'gone' / 'done' sans rien écrire.
