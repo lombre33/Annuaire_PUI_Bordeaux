@@ -325,6 +325,16 @@ export function withValidation(tables = sampleTables(), { pending = {} } = {}) {
   return copy;
 }
 
+// L'exemple a deux fiches qui veulent apparaître et n'ont aucun établissement qui existe : Eve (aucun) et Fred (une ligne qui n'existe pas). Depuis la
+// 1.47.0 l'administrateur les voit à rattacher (pastille de « Mode admin », fenêtre « À traiter »). Ce jeu-ci les fait renoncer d'apparaître : le reste de
+// l'exemple (cartes, nombre de contacts) ne change pas, et il n'y a rien à rattacher.
+export function withoutUnlinked(tables = sampleTables()) {
+  const copy = structuredClone(tables);
+  copy.BDD.Accepte_apparaitre[copy.BDD.id.indexOf(5)] = false;
+  copy.BDD.Accepte_apparaitre[copy.BDD.id.indexOf(7)] = false;
+  return copy;
+}
+
 // Le document de départ : Ana (CHU) part, Hugo (CHU) reprend ses valeurs.
 //   Ana  : Instances CME ; Communautés « Réseau douleur » ; Compétences Oncologie et Hématologie ; actions 1.1 et 2.1 dont elle est responsable de la 1.1 ;
 //          rôle « Référent qualité »

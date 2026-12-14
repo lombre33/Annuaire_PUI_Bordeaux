@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from './support/assert.mjs';
 import {
-  loadDirectory, buildContacts, tableToRows, describeVisibility, createPeopleIndex, normalizeEmail
+  loadDirectory, buildContacts, tableToRows, describeVisibility, createPeopleIndex, normalizeEmail, nameKey, attachmentProblem
 } from '../grist-data.js';
 import { createFakeGrist } from './support/fake-grist.js';
 import { sampleTables, withShownEmail, ANA_EMAIL, BOB_EMAIL, BOB_SHOWN_EMAIL, IRIS_EMAIL } from './fixtures.mjs';
@@ -136,4 +136,52 @@ test('findByEmail looks at email only, never at the address a person chose to sh
   const empty = sampleTables();
   Object.keys(empty.BDD).forEach(column => { empty.BDD[column] = []; });
   assert.deepEqual((await directory(empty)).people.columns, Object.keys(empty.BDD));
+});
+
+
+// ===== 1.47.0 : le même nom, et les fiches sans établissement =====
+
+test('nameKey writes a name the same way whatever the order, the case, the accents, the hyphens and the apostrophes', () => {
+  const key = nameKey({ prenom: 'Marie-Claire', nom: 'Dupont' });
+  assert.equal(key, 'claire dupont marie');
+  for (const row of [{ prenom: 'marie claire', nom: 'DUPONT' }, { prenom: 'DUPONT', nom: 'Marie Claire' }, { prenom: 'Marié-Claire', nom: ' Dupont ' }]) {
+    assert.equal(nameKey(row), key, JSON.stringify(row));
+  }
+  assert.equal(nameKey({ prenom: 'Jean', nom: 'D\u2019Arcy' }), nameKey({ prenom: 'Jean', nom: "d'arcy" }));
+  // Un prénom seul, un nom seul ou rien : pas un nom qui désigne quelqu'un.
+  for (const row of [{ prenom: 'Marie', nom: '' }, { prenom: '', nom: 'Dupont' }, { prenom: null, nom: null }, {}, null]) assert.equal(nameKey(row), '', JSON.stringify(row));
+});
+
+test('twinsOf finds the other rows of the same name, even under another address, and never the row itself', async () => {
+  const tables = sampleTables();
+  const ana = tables.BDD.id.indexOf(1);
+  tables.BDD.id.push(50);
+  Object.keys(tables.BDD).filter(key => key !== 'id').forEach(key => tables.BDD[key].push(tables.BDD[key][ana]));
+  tables.BDD.email[tables.BDD.email.length - 1] = 'ana.martin@labo.example';
+  tables.BDD.prenom[tables.BDD.prenom.length - 1] = 'ANA';
+  tables.BDD.nom[tables.BDD.nom.length - 1] = 'martin';
+  const { people } = await directory(tables);
+  assert.deepEqual(people.twinsOf(1).map(twin => twin.row.id), [50]);
+  assert.deepEqual(people.twinsOf(50).map(twin => twin.row.id), [1]);
+  assert.deepEqual(people.twinsOf(2), []);
+  assert.deepEqual(people.twinsOf(8), [], 'une ligne sans nom n\'a pas de sosie');
+  assert.deepEqual(people.twinsOf(12345), []);
+});
+
+test('attachmentProblem tells an empty reference from one that points nowhere, and says nothing about a structure that exists', async () => {
+  const { etabFlags } = await directory();
+  assert.equal(attachmentProblem({ Etablissement: 0 }, etabFlags), 'missing');
+  assert.equal(attachmentProblem({ Etablissement: null }, etabFlags), 'missing');
+  assert.equal(attachmentProblem({ Etablissement: 99 }, etabFlags), 'unknown');
+  assert.equal(attachmentProblem({ Etablissement: 1 }, etabFlags), null);
+  assert.equal(attachmentProblem({ Etablissement: 3 }, etabFlags), null, 'une structure « autres » existe : ce n\'est pas un rattachement qui manque');
+  assert.equal(attachmentProblem({ Etablissement: 4 }, etabFlags), null, 'un établissement non validé non plus');
+});
+
+test('unlinkedFiches counts the fiches nobody sees for want of an établissement, and follows the consent the person just gave', async () => {
+  const { people } = await directory();
+  assert.deepEqual(people.unlinkedFiches().map(person => `${person.name} ${person.status.etablissement}`), ['Eve Sans missing', 'Fred Inconnu unknown']);
+  // Eve retire son accord : elle ne veut plus apparaître, il n'y a plus rien à rattacher pour elle.
+  people.rememberConsent([5], false);
+  assert.deepEqual(people.unlinkedFiches().map(person => person.name), ['Fred Inconnu']);
 });

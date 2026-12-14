@@ -4,14 +4,14 @@ import { describeGate } from '../gate.js';
 import { loadDirectory } from '../grist-data.js';
 import { createFakeGrist } from './support/fake-grist.js';
 import { quiet } from './support/logs.mjs';
-import { ADMIN_EMAIL, ANA_EMAIL, NEW_EMAIL, sampleTables, withIdentity, withRequest, withValidation } from './fixtures.mjs';
+import { ADMIN_EMAIL, ANA_EMAIL, DOMAIN_COLUMN, NEW_EMAIL, sampleTables, withIdentity, withRequest, withValidation } from './fixtures.mjs';
 
 // ===== gate : qui voit l'annuaire (1.45.0) =====
 
 async function gateFor(identity, tables = withValidation(withIdentity())) {
   const { docApi } = createFakeGrist({ tables, user: { email: identity?.email ?? null } });
-  const { people, etablissementRows } = await loadDirectory(docApi, { log: quiet });
-  return describeGate({ identity, people, etablissementRows });
+  const { people, etablissementRows, etabFlags } = await loadDirectory(docApi, { log: quiet });
+  return describeGate({ identity, people, etablissementRows, etabFlags });
 }
 const ready = (email, extra = {}) => ({ status: 'ready', email, admin: false, etablissements: [], ...extra });
 
@@ -119,4 +119,46 @@ test('a document whose BDD has no « email » column for this account cannot fin
   assert.match(gate.text, /colonne « email »/);
   // Un administrateur, lui, reste reconnu par la sonde.
   assert.deepEqual(describeGate({ identity: ready(ADMIN_EMAIL, { admin: true }), people, etablissementRows: [] }), { open: true });
+});
+
+
+// ===== 1.47.0 : le domaine d'un laboratoire ou d'un organisme n'ouvre pas une liste vide =====
+
+test('a domain that only belongs to a structure that is neither founder nor partner leads to a clear screen, not to an empty list', async () => {
+  // Clinique (id 3) est une structure « autres » : ni fondatrice ni partenaire. Son domaine est connu, mais personne ne peut la choisir.
+  const gate = await gateFor(ready('lea@clinique.example'));
+  assert.equal(gate.open, false);
+  assert.equal(gate.kind, 'unlisted');
+  assert.equal(gate.title, 'Votre structure n’est pas un établissement du PUI');
+  assert.equal(gate.count, 'Annuaire réservé');
+  assert.match(gate.text, /@clinique\.example/);
+  assert.match(gate.text, /ni fondatrice ni partenaire/);
+  assert.match(gate.text, /Contactez un administrateur/);
+  assert.equal(gate.allowed, undefined, 'aucun bouton « Créer ma fiche » : il ne mènerait nulle part');
+});
+
+test('a domain shared by a founder and a laboratory offers the founder only; the same domain written on the founder\'s line, with others, offers it too', async () => {
+  const tables = withValidation(withIdentity());
+  tables.Etablissements[DOMAIN_COLUMN][2] = 'chu-bordeaux.example'; // le domaine du CHU est aussi celui de la clinique « autres »
+  const shared = await gateFor(ready(NEW_EMAIL), tables);
+  assert.equal(shared.kind, 'create');
+  assert.deepEqual(shared.allowed, [1], 'seul le CHU se choisit : la clinique « autres » n\'est pas proposée');
+  // Les domaines d'un laboratoire écrits sur la ligne de son établissement (plusieurs, séparés par une espace ou une virgule) : la personne choisit cet établissement.
+  const family = withValidation(withIdentity());
+  family.Etablissements[DOMAIN_COLUMN][0] = 'chu-bordeaux.example, labo-chu.example intranet.labo-chu.example';
+  for (const email of ['marie@labo-chu.example', 'marie@equipe.labo-chu.example', 'marie@intranet.labo-chu.example']) {
+    const gate = await gateFor(ready(email), family);
+    assert.equal(gate.kind, 'create', email);
+    assert.deepEqual(gate.allowed, [1], email);
+  }
+  // Un nom qui ne fait que se terminer pareil n'est pas un sous-domaine.
+  assert.equal((await gateFor(ready('marie@mon-labo-chu.example'), family)).kind, 'denied');
+});
+
+test('without the indicators of the établissements the gate behaves as before: every établissement that has the domain counts', async () => {
+  const { docApi } = createFakeGrist({ tables: withValidation(withIdentity()), user: { email: 'lea@clinique.example' } });
+  const { people, etablissementRows } = await loadDirectory(docApi, { log: quiet });
+  const gate = describeGate({ identity: ready('lea@clinique.example'), people, etablissementRows });
+  assert.equal(gate.kind, 'create');
+  assert.deepEqual(gate.allowed, [3]);
 });

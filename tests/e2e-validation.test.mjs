@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from './support/assert.mjs';
 import { ANONYMOUS_EMAIL } from '../constants.js';
-import { ADMIN_EMAIL, ANA_EMAIL, NEW_EMAIL, sampleTables, withIdentity, withRequest, withSchema, withValidation } from './fixtures.mjs';
+import { ADMIN_EMAIL, ANA_EMAIL, DOMAIN_COLUMN, NEW_EMAIL, sampleTables, withIdentity, withRequest, withSchema, withValidation, withoutUnlinked } from './fixtures.mjs';
 import { bddCalls, skip, structureCalls, toast, until, waitForCards, withWidget } from './support/browser.mjs';
 import { dialogPage, profileDialogPage } from './support/dialog-page.mjs';
 
@@ -180,7 +180,7 @@ test('un administrateur sans fiche crée la sienne sans domaine ni validation : 
 
 // ===== Les administrateurs : la pastille et la fenêtre des demandes =====
 
-const withTwoRequests = () => withRequest(withRequest(closedDirectory(), {
+const withTwoRequests = () => withRequest(withRequest(withoutUnlinked(closedDirectory()), {
   email: 'zoe@chu-bordeaux.example', prenom: 'Zoé', nom: 'Nouvelle', Etablissement: 1, Fonction: 'Pharmacienne', Accepte_apparaitre: true
 }), { email: 'leo@chu-bordeaux.example', prenom: 'Léo', nom: 'Voisin', Etablissement: 2, Accepte_apparaitre: true });
 
@@ -190,15 +190,15 @@ test('un administrateur voit le nombre de demandes en pastille sur « Mode admin
     const admin = page.locator('#accountBar .account-admin');
     await admin.waitFor();
     assert.equal(await admin.locator('.account-badge').textContent(), '2');
-    assert.equal(await admin.getAttribute('aria-label'), 'Mode admin, 2 demandes de fiche à valider');
+    assert.equal(await admin.getAttribute('aria-label'), 'Mode admin, 2 éléments à traiter');
     assert.equal(await admin.getAttribute('aria-pressed'), 'false', 'le mode classique est resté le mode classique');
     assert.equal(await page.locator('#accountBar .account-requests').isHidden(), true, 'le bouton des demandes attend le mode admin');
     assert.equal(await cards(page).filter({ hasText: 'Zoé' }).count(), 0);
     assert.equal(await cards(page).count(), 4);
   }));
 
-test('sans demande, ni pastille ni fiche à valider : le mode admin offre quand même le bouton, qui dit qu\'il n\'y en a pas', { skip }, () =>
-  withWidget({ tables: closedDirectory(), user: ADMIN_EMAIL }, async ({ page }) => {
+test('sans demande ni fiche à rattacher, ni pastille ni rien à traiter : le mode admin offre quand même le bouton, qui dit qu\'il n\'y a rien', { skip }, () =>
+  withWidget({ tables: withoutUnlinked(closedDirectory()), user: ADMIN_EMAIL }, async ({ page }) => {
     await waitForCards(page, 4);
     const admin = page.locator('#accountBar .account-admin');
     await admin.waitFor();
@@ -206,11 +206,11 @@ test('sans demande, ni pastille ni fiche à valider : le mode admin offre quand 
     assert.equal(await admin.getAttribute('aria-label'), null);
     await admin.click();
     const button = page.locator('#accountBar .account-requests');
-    assert.equal(await button.textContent(), 'Demandes à valider');
+    assert.equal(await button.textContent(), 'À traiter');
     await button.click();
     await requests.dialog(page).waitFor();
-    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), 'Aucune demande en attente');
-    assert.match(await page.locator('#requestsDialog .rq-empty').textContent(), /aucune demande à valider/);
+    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), 'Rien à traiter');
+    assert.match(await page.locator('#requestsDialog .rq-empty').textContent(), /rien à traiter/);
   }));
 
 test('en mode admin, la fenêtre liste les demandes avec l\'avis sur le domaine ; « Valider » écrit la case seule, la pastille et la liste se mettent à jour', { skip }, () =>
@@ -218,16 +218,18 @@ test('en mode admin, la fenêtre liste les demandes avec l\'avis sur le domaine 
     await waitForCards(page, 4);
     await page.locator('#accountBar .account-admin').click();
     const open = page.locator('#accountBar .account-requests');
-    assert.equal(await open.textContent(), 'Demandes à valider (2)');
+    assert.equal(await open.textContent(), 'À traiter (2)');
     await open.click();
     await requests.dialog(page).waitFor();
     assert.equal(await requests.heading(page).evaluate(title => document.activeElement === title), true, 'le titre est lu d\'abord');
-    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), '2 demandes en attente');
+    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), '2 demandes à valider');
     const items = page.locator('#requestsDialog .rq-item');
     assert.equal(await items.count(), 2);
     assert.equal(await items.nth(0).locator('.rq-name').textContent(), 'Zoé Nouvelle');
     assert.equal(await items.nth(0).locator('.rq-mail').textContent(), 'zoe@chu-bordeaux.example');
-    assert.equal(await items.nth(0).locator('.rq-meta').textContent(), 'CHU · Pharmacienne');
+    assert.equal(await items.nth(0).locator('.rq-meta').textContent(), 'Pharmacienne');
+    assert.equal(await items.nth(0).locator('#rq-etab-request-13').textContent(), 'CHU', 'la liste part de l\'établissement demandé');
+    assert.equal(await items.nth(1).locator('#rq-etab-request-14').textContent(), 'UBM');
     assert.equal(await items.nth(0).locator('.rq-domain').getAttribute('data-tone'), 'ok');
     assert.equal(await items.nth(1).locator('.rq-domain').getAttribute('data-tone'), 'warn', 'Léo écrit du CHU mais demande l\'UBM');
     assert.match(await items.nth(1).locator('.rq-domain').textContent(), /n’est pas celui de l’établissement choisi/);
@@ -237,11 +239,11 @@ test('en mode admin, la fenêtre liste les demandes avec l\'avis sur le domaine 
     assert.equal(await page.locator('#requestsDialog .rq-done').textContent(), 'La fiche de Zoé Nouvelle est validée.');
     assert.deepEqual((await bddCalls(page)).map(({ action, rowId, values }) => ({ action, rowId, values })),
       [{ action: 'UpdateRecord', rowId: 13, values: { En_attente_validation: false } }]);
-    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), '1 demande en attente');
+    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), '1 demande à valider');
     assert.equal(await page.locator('#requestsDialog .rq-item').count(), 1);
     await waitForCards(page, 5); // Zoé avait accepté d'apparaître : sa fiche validée entre dans l'annuaire
     assert.equal(await page.locator('#accountBar .account-badge').textContent(), '1');
-    assert.equal(await open.textContent(), 'Demandes à valider (1)');
+    assert.equal(await open.textContent(), 'À traiter (1)');
     assert.deepEqual(await Promise.all(logs.errors), []);
   }));
 
@@ -296,6 +298,107 @@ test('si Grist refuse l\'écriture, la fenêtre le dit sous la demande et rien n
     assert.equal(await page.locator('#requestsDialog .rq-item').count(), 2);
     assert.equal(await page.evaluate(() => window.__tables.BDD.En_attente_validation[12]), true);
   }));
+
+// ===== 1.47.0 : corriger l'établissement en validant, rattacher une fiche, repérer un doublon, un laboratoire reconnu =====
+
+// Ouvre la fenêtre « À traiter » en mode admin.
+async function openToTreat(page, cardsShown = 4) {
+  await waitForCards(page, cardsShown);
+  await page.locator('#accountBar .account-admin').click();
+  await page.locator('#accountBar .account-requests').click();
+  await requests.dialog(page).waitFor();
+}
+// Choisit un établissement dans la liste déroulante d'une entrée de la fenêtre.
+async function chooseEtablissement(page, key, label) {
+  await page.locator(`#rq-etab-${key}`).click();
+  await page.locator(`#rq-etab-${key}-list .dd-option`).filter({ hasText: new RegExp(`^${label}$`) }).click();
+}
+
+test('l\'administrateur change l\'établissement d\'une demande en la validant : une seule écriture, et la fiche apparaît sous le nouvel établissement', { skip }, () =>
+  withWidget({ tables: withTwoRequests(), user: ADMIN_EMAIL }, async ({ page, logs }) => {
+    await openToTreat(page);
+    // Léo écrit du CHU mais demande l'UBM : l'administrateur lui donne le CHU.
+    await chooseEtablissement(page, 'request-14', 'CHU');
+    await page.locator('#requestsDialog .rq-item').nth(1).getByRole('button', { name: 'Valider', exact: true }).click();
+    await page.locator('#requestsDialog .rq-done').waitFor();
+    assert.equal(await page.locator('#requestsDialog .rq-done').textContent(), 'La fiche de Léo Voisin est validée, avec l\'établissement que vous avez choisi.');
+    assert.deepEqual((await bddCalls(page)).map(({ action, rowId, values }) => ({ action, rowId, values })),
+      [{ action: 'UpdateRecord', rowId: 14, values: { En_attente_validation: false, Etablissement: 1 } }]);
+    await waitForCards(page, 5);
+    assert.equal(await cards(page).filter({ hasText: 'Léo' }).count(), 1);
+    assert.equal(await page.evaluate(() => window.__tables.BDD.Etablissement[13]), 1);
+    assert.equal(await page.evaluate(() => window.__tables.BDD.Etablissement.slice(0, 12).join()), '1,2,3,4,0,1,99,1,5,1,1,1', 'les établissements des autres fiches n\'ont pas bougé');
+    assert.deepEqual(await Promise.all(logs.errors), []);
+  }));
+
+// Le même document que withTwoRequests, avec Eve (aucun établissement) et Fred (un établissement qui n'existe pas) qui veulent apparaître.
+const withTwoRequestsAndTwoFiches = () => {
+  const tables = withTwoRequests();
+  tables.BDD.Accepte_apparaitre[tables.BDD.id.indexOf(5)] = true;
+  tables.BDD.Accepte_apparaitre[tables.BDD.id.indexOf(7)] = true;
+  return tables;
+};
+
+test('les fiches sans établissement dont la personne veut apparaître sont listées à part, comptées dans la pastille, et « Rattacher » n\'écrit que l\'établissement', { skip }, () =>
+  withWidget({ tables: withTwoRequestsAndTwoFiches(), user: ADMIN_EMAIL }, async ({ page, logs }) => {
+    await openToTreat(page);
+    assert.equal(await page.locator('#accountBar .account-badge').textContent(), '4');
+    assert.equal(await page.locator('#accountBar .account-requests').textContent(), 'À traiter (4)');
+    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), '2 demandes à valider · 2 fiches à rattacher');
+    assert.deepEqual(await page.locator('#requestsDialog .rq-heading').allTextContents(), ['Demandes à valider (2)', 'Fiches à rattacher (2)']);
+    const fiches = page.locator('#requestsDialog .rq-section').nth(1).locator('.rq-item');
+    assert.equal(await fiches.nth(0).locator('.rq-name').textContent(), 'Eve Sans');
+    assert.match(await fiches.nth(0).locator('.rq-problem').textContent(), /Aucun établissement n’est rattaché à cette fiche/);
+    assert.match(await fiches.nth(1).locator('.rq-problem').textContent(), /n’existe plus dans Etablissements/);
+
+    // Sans choix, rien n'est écrit.
+    await fiches.nth(0).getByRole('button', { name: 'Rattacher', exact: true }).click();
+    assert.equal(await fiches.nth(0).locator('.notice').textContent(), 'Choisissez d’abord un établissement.');
+    assert.deepEqual(await bddCalls(page), []);
+
+    await chooseEtablissement(page, 'fiche-5', 'CHU');
+    await fiches.nth(0).getByRole('button', { name: 'Rattacher', exact: true }).click();
+    await page.locator('#requestsDialog .rq-done').waitFor();
+    assert.equal(await page.locator('#requestsDialog .rq-done').textContent(), 'La fiche de Eve Sans est rattachée à son établissement.');
+    assert.deepEqual((await bddCalls(page)).map(({ action, rowId, values }) => ({ action, rowId, values })), [{ action: 'UpdateRecord', rowId: 5, values: { Etablissement: 1 } }]);
+    await waitForCards(page, 5); // Eve apparaît : un contact de plus, et un seul
+    assert.equal(await page.locator('#requestsDialog .dlg-sub').textContent(), '2 demandes à valider · 1 fiche à rattacher');
+    assert.equal(await page.locator('#accountBar .account-badge').textContent(), '3');
+    assert.equal(await page.evaluate(() => window.__tables.BDD.Etablissement.join()), '1,2,3,4,1,1,99,1,5,1,1,1,1,2');
+    assert.deepEqual(await Promise.all(logs.errors), []);
+  }));
+
+test('une demande au nom d\'une personne déjà dans l\'annuaire sous une autre adresse est signalée comme doublon possible, sans rien fusionner', { skip }, () => {
+  const tables = withRequest(withoutUnlinked(closedDirectory()), { email: 'ana.martin@labo.example', prenom: 'ANA', nom: 'martin', Etablissement: 1 });
+  return withWidget({ tables, user: ADMIN_EMAIL }, async ({ page }) => {
+    await openToTreat(page);
+    const twins = page.locator('#requestsDialog .rq-item').first().locator('.rq-twins');
+    assert.equal(await twins.locator('.rq-twins-lead').textContent(), 'Possible doublon : une autre fiche porte ce nom.');
+    assert.equal(await twins.locator('li').allTextContents().then(texts => texts.join('|')), `${ANA_EMAIL} · CHU · affichée dans l’annuaire`);
+    assert.deepEqual(await bddCalls(page), [], 'un signalement n\'écrit rien');
+  });
+});
+
+test('une personne dont l\'adresse n\'est que celle d\'un laboratoire ou d\'un organisme (ni fondateur ni partenaire) lit pourquoi, sans bouton ni liste vide', { skip }, () =>
+  withWidget(asNewcomer({ user: 'lea@clinique.example' }), async ({ page }) => {
+    await waitForGate(page, 'unlisted');
+    assert.equal(await gate(page).locator('h2').textContent(), 'Votre structure n’est pas un établissement du PUI');
+    assert.match(await gate(page).locator('.gate-text').innerText(), /@clinique\.example\) est connue, mais elle correspond à une structure qui n’est ni fondatrice ni partenaire/);
+    assert.equal(await gate(page).locator('.gate-action').isHidden(), true);
+    assert.equal(await cards(page).count(), 0);
+  }));
+
+test('le domaine d\'un laboratoire écrit sur la ligne de son établissement suffit : la personne demande sa fiche pour cet établissement', { skip }, () => {
+  const tables = closedDirectory();
+  tables.Etablissements[DOMAIN_COLUMN][0] += ', labo-chu.example';
+  return withWidget({ tables, user: 'marie@labo-chu.example' }, async ({ page }) => {
+    await waitForGate(page, 'create');
+    await gate(page).locator('.gate-action').click();
+    await profile.dialog(page).waitFor();
+    await field(page, 'Etablissement').click();
+    assert.deepEqual(await shownOptions(page, 'Etablissement'), ['CHU']);
+  });
+});
 
 // ===== La colonne de validation =====
 

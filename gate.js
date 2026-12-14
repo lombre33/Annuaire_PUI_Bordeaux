@@ -5,6 +5,8 @@
 //   pending        leur demande de fiche attend la validation d'un administrateur
 //   create         pas de fiche, mais le domaine de leur adresse est celui d'un établissement : elles peuvent la demander
 //   denied         pas de fiche, et le domaine de leur adresse n'est celui d'aucun établissement
+//   unlisted       pas de fiche, le domaine de leur adresse est connu mais n'appartient qu'à une structure qui n'est ni fondatrice ni partenaire (un
+//                  laboratoire, un organisme) : elles n'auraient aucun établissement à choisir, un administrateur doit les rattacher (1.47.0)
 //   unverifiable   le widget ne lit pas les domaines des établissements : il ne peut pas trancher (fermé par défaut)
 //   noemail        BDD n'a pas de colonne « email » lisible pour ce compte : le widget ne retrouve la fiche de personne
 //   anonymous      visiteur sans compte (identity.js) : l'annuaire demande la connexion
@@ -38,6 +40,12 @@ const SCREENS = {
     title: 'Annuaire réservé',
     text: `L’annuaire n’est ouvert qu’aux personnes qui y figurent, et l’adresse de votre compte (@${domain}) ne correspond à aucun établissement du PUI. `
       + 'Si vous pensez que c’est une erreur, contactez un administrateur de l’annuaire.',
+    count: 'Annuaire réservé'
+  }),
+  unlisted: ({ domain }) => ({
+    title: 'Votre structure n’est pas un établissement du PUI',
+    text: `L’annuaire n’est ouvert qu’aux personnes qui y figurent. L’adresse de votre compte (@${domain}) est connue, mais elle correspond à une structure qui n’est ni fondatrice ni partenaire du PUI (un laboratoire, par exemple), et vous n’avez donc aucun établissement à choisir. `
+      + 'Contactez un administrateur de l’annuaire : il peut ajouter votre fiche ou la rattacher à votre établissement.',
     count: 'Annuaire réservé'
   }),
   unverifiable: () => ({
@@ -101,7 +109,8 @@ function closed(kind, details = {}) {
 //   etablissementRows   les lignes d'Etablissements, avec la colonne des domaines quand elle existe
 //   directoryFailed     la lecture de l'annuaire a échoué (le widget n'a donc aucune ligne de BDD)
 //   directoryRefused    … parce qu'une règle d'accès la refuse au compte (et non une panne : voir isAccessRefused, identity.js)
-export function describeGate({ identity, people, etablissementRows, directoryFailed = false, directoryRefused = false }) {
+//   etabFlags           les indicateurs des établissements (etablissementFlagsFromRows) : sans eux, tout établissement qui a le domaine compte
+export function describeGate({ identity, people, etablissementRows, etabFlags = null, directoryFailed = false, directoryRefused = false }) {
   if (!identity) return closed('checking');
   if (identity.status === 'anonymous') return closed('anonymous');
   if (identity.status === 'viewer') return closed('readonly');
@@ -115,5 +124,9 @@ export function describeGate({ identity, people, etablissementRows, directoryFai
   const { readable, ids, domain } = etablissementsForEmail(identity.email, etablissementRows);
   if (!readable) return closed('unverifiable');
   if (ids.length === 0) return closed('denied', { domain });
-  return closed('create', { allowed: ids, domain });
+  // Seuls les fondateurs et les partenaires se choisissent (profile.js, choosableEtablissements) : un domaine qui n'est que celui d'un laboratoire
+  // ou d'un organisme laisserait une liste vide et la personne dans une impasse.
+  const choosable = etabFlags?.byId ? ids.filter(id => etabFlags.byId[String(id)]?.fondateur === true || etabFlags.byId[String(id)]?.partenaire === true) : ids;
+  if (choosable.length === 0) return closed('unlisted', { domain });
+  return closed('create', { allowed: choosable, domain });
 }

@@ -114,6 +114,15 @@ reste vraie pour celle de `BDD` et pour l'établissement d'un contact). Une cell
 Sans la colonne, ou si Grist ne la donne pas au widget, **personne ne peut créer sa fiche** (écran « Vérification
 impossible »).
 
+**Un laboratoire, un organisme (1.47.0).** La personne choisit, en créant sa fiche, un des établissements dont l'un des
+domaines est celui de son adresse. Pour les personnes d'un laboratoire qui ont l'adresse du laboratoire (`labo.fr`) et
+non celle de leur établissement (`u-bordeaux.fr`), **écrire le domaine du laboratoire dans la cellule de l'établissement
+auquel il appartient** : `u-bordeaux.fr, labo.fr` (une espace ou une virgule entre deux domaines). Le widget leur propose
+alors cet établissement. Si le domaine n'est écrit que sur une ligne qui n'est ni fondatrice ni partenaire (« autres »), la
+personne lit « Votre structure n'est pas un établissement du PUI » et doit contacter un administrateur : elle n'aurait
+aucun établissement à choisir. Un administrateur peut aussi, à tout moment, ajouter une fiche à la main dans `BDD` puis la
+rattacher à son établissement depuis la fenêtre « À traiter ».
+
 Grist refuse d'écrire dans une colonne **à formule** : chacune doit être une colonne
 de **données**. `Accepte_apparaitre` est de type **Case à cocher** (Bascule) ;
 `numero_de_telephone` peut être numérique ou texte, le widget écrit dans la forme de

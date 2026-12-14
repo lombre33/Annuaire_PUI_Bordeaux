@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from './support/assert.mjs';
-import { sampleTables, withIdentity, withSchema, withShownEmail, HOSTILE_FIRST_NAME, ANA_EMAIL, IRIS_EMAIL, ADMIN_EMAIL } from './fixtures.mjs';
+import { sampleTables, withIdentity, withSchema, withShownEmail, HOSTILE_FIRST_NAME, ANA_EMAIL, IRIS_EMAIL, ADMIN_EMAIL, withoutUnlinked } from './fixtures.mjs';
 import {
   assertFooterWraps, bddCalls, bddCell, changeFonction, focusReturnsTo, gridCard, openOwn, probeRemoved, reload, skip, toast, until, waitForCards,
   waitForEditButtons, withWidget
@@ -144,7 +144,7 @@ test('une personne ne voit « Modifier » que sur sa propre fiche, marquée « V
   }));
 
 test('une administratrice ne modifie que sa fiche tant que le mode admin est éteint, et toutes une fois allumé', { skip }, () =>
-  withWidget({ tables: withIdentity(), user: ANA_EMAIL }, async ({ page, logs }) => {
+  withWidget({ tables: withoutUnlinked(withIdentity()), user: ANA_EMAIL }, async ({ page, logs }) => {
     await waitForCards(page, 4);
     await waitForEditButtons(page, 1);
     assert.equal(await adminToggle(page).textContent(), 'Mode admin');
@@ -370,7 +370,7 @@ test('le bandeau « Ma présence » de 320 à 840 px : le texte garde 200 px au 
 });
 
 test('le mode admin s\'allume au clavier, annonce son état, et garde le focus quand les cartes sont redessinées', { skip }, () =>
-  withWidget({ tables: withIdentity(), user: ANA_EMAIL }, async ({ page }) => {
+  withWidget({ tables: withoutUnlinked(withIdentity()), user: ANA_EMAIL }, async ({ page }) => {
     await waitForCards(page, 4);
     await waitForEditButtons(page, 1);
     assert.equal(await adminToggle(page).evaluate(node => node.tagName), 'BUTTON', 'un vrai bouton : Entrée et Espace l\'actionnent');

@@ -153,13 +153,13 @@ function badgeOf(adminButton) {
   return badge;
 }
 
-const PENDING_SENTENCE = count => `${count} demande${count > 1 ? 's' : ''} de fiche à valider`;
+const PENDING_SENTENCE = count => `${count} élément${count > 1 ? 's' : ''} à traiter`;
 
 // `root` : l'élément #accountBar de index.html. `onToggle` : appelé quand la
 // personne clique sur l'interrupteur (jamais pendant une écriture). `onEdit` : appelé
 // par le bouton « Modifier mon profil », `onCreate` par « Créer ma fiche » (un compte qui n'a pas
 // de fiche). `onEtab` : appelé par le bouton « Mon établissement ».
-// `onAdminMode` : appelé par le bouton « Mode admin », `onRequests` par « Demandes à valider ». `attachments` (attachments.js) : de quoi
+// `onAdminMode` : appelé par le bouton « Mode admin », `onRequests` par « À traiter ». `attachments` (attachments.js) : de quoi
 // montrer la photo de profil de la personne à la place de ses initiales.
 export function createAccountBar(root, { onToggle, onEdit = noop, onCreate = noop, onEtab = noop, onAdminMode = noop, onRequests = noop, attachments = null }) {
   const parts = accountParts(root);
@@ -205,7 +205,7 @@ export function createAccountBar(root, { onToggle, onEdit = noop, onCreate = noo
     // n'en a pas. « Mon établissement » : montré aux responsables
     // d'au moins un établissement, que sa carte soit affichée ou non. « Mode admin » : montré aux
     // seuls administrateurs ; `adminMode` dit s'il est allumé. `pending` : le nombre de demandes de fiche à valider (1.45.0), en pastille sur
-    // « Mode admin » même éteint ; `requests` : montrer « Demandes à valider » (en mode admin).
+    // « Mode admin » même éteint ; `requests` : montrer « À traiter » (en mode admin ; depuis la 1.47.0 la pastille compte aussi les fiches sans établissement).
     setActions({ create = false, edit = false, etab = false, admin = false, adminMode = false, pending = 0, requests = false } = {}) {
       createButton.hidden = !create;
       editButton.hidden = !edit;
@@ -215,7 +215,7 @@ export function createAccountBar(root, { onToggle, onEdit = noop, onCreate = noo
       const waiting = admin ? pending : 0;
       badge.hidden = waiting === 0;
       badge.textContent = waiting === 0 ? '' : waiting > 99 ? '99+' : String(waiting);
-      requestsButton.textContent = waiting > 0 ? `Demandes à valider (${waiting})` : 'Demandes à valider';
+      requestsButton.textContent = waiting > 0 ? `À traiter (${waiting})` : 'À traiter';
       if (waiting > 0) adminButton.setAttribute('aria-label', `Mode admin, ${PENDING_SENTENCE(waiting)}`);
       else adminButton.removeAttribute('aria-label');
       placeButtons();

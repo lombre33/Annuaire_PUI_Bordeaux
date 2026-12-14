@@ -2150,8 +2150,8 @@ Grist **sans fiche** dont l'adresse est celle d'un établissement, un compte Gri
 - [ ] **Une seule demande.** Avec le compte dont la demande attend : aucune lecture des autres fiches, aucune modification de sa ligne
       (modifier sa ligne dans Grist est refusé), pas de seconde création.
 - [ ] **La pastille.** Avec l'administrateur, **mode classique** : le bouton « Mode admin » porte la pastille du nombre de demandes.
-      Mode admin allumé : le bouton « Demandes à valider (N) » ouvre la fenêtre ; elle montre le nom, l'adresse, l'établissement et
-      l'avis sur le domaine.
+      Mode admin allumé : le bouton « À traiter (N) » (1.47.0) ouvre la fenêtre ; elle montre le nom, l'adresse, l'établissement
+      (dans une liste déroulante) et l'avis sur le domaine.
 - [ ] **Valider.** « Valider » : la case `En_attente_validation` est décochée, la pastille baisse, la liste se met à jour. Le compte
       concerné recharge la page : l'annuaire s'ouvre, sa carte apparaît (s'il a accepté d'apparaître et si son établissement est validé).
 - [ ] **Refuser.** « Refuser » demande une confirmation, puis **supprime la ligne** de `BDD` (Grist l'accepte pour une demande, jamais
@@ -2163,7 +2163,7 @@ Grist **sans fiche** dont l'adresse est celle d'un établissement, un compte Gri
 - [ ] **Un propriétaire du document qui n'est ni dans `ACL.admin` ni dans `BDD`** est traité comme une personne sans fiche (écran
       réservé) : l'ajouter à `ACL` avec la case `admin`.
 - [ ] **Console.** Aucune adresse e-mail dans la console, aucune erreur rouge, pendant tout ce qui précède.
-- [ ] **Téléphone.** L'écran réservé et la fenêtre « Demandes à valider » tiennent dans l'écran, sans défilement horizontal.
+- [ ] **Téléphone.** L'écran réservé et la fenêtre « À traiter » tiennent dans l'écran, sans défilement horizontal.
 
 ## 32. L'annuaire fermé par défaut (1.45.2)
 
@@ -2215,3 +2215,17 @@ collègue ») saisies, avec un compte par profil :
 - [ ] **Tout ou rien** : une copie vers une fiche d'un autre établissement avec une case décochée dans le même lot n'écrit rien.
 - [ ] **Le nombre de contacts** : après un départ, l'annuaire montre **un contact de moins** et la colonne `Etablissement` de chaque fiche est inchangée.
 - [ ] **Console.** Aucune adresse ni aucun nom ; `[DEPART]` seulement en cas d'échec.
+
+## 34. La fenêtre « À traiter », les fiches à rattacher et les doublons (1.47.0)
+
+Antoine, 14 décembre 2026 : une personne d'un laboratoire de l'université avait une fiche invisible (aucun établissement), en doublon d'une ligne sous une autre adresse, et absente des demandes à valider. Rien de ceci n'a été essayé dans le Grist d'Antoine ; les tests `tests/requests.test.mjs`, `tests/gate.test.mjs`, `tests/people.test.mjs` et `tests/e2e-validation.test.mjs` le jouent sur une API Grist simulée.
+
+À faire une fois, dans le vrai document, avec un compte administrateur (mode admin allumé) et, pour la dernière ligne, un compte d'essai :
+
+- [ ] **Le bouton.** « À traiter (N) » remplace « Demandes à valider (N) » ; la pastille de « Mode admin » compte les demandes **et** les fiches à rattacher (nom accessible : « Mode admin, N éléments à traiter »).
+- [ ] **Corriger l'établissement en validant.** Sur une demande, changer l'établissement dans la liste puis **Valider** : dans `BDD`, la ligne a `En_attente_validation` décochée **et** le nouvel `Etablissement` ; aucune autre ligne n'a changé d'établissement. Le compteur de contacts gagne **un** contact si la personne a accepté d'apparaître et si l'établissement est validé.
+- [ ] **Fiches à rattacher.** La section liste exactement les fiches validées dont la personne a accepté d'apparaître et dont `Etablissement` est vide ou désigne une ligne qui n'existe plus (comparer avec un filtre de Grist sur `BDD`). **Rattacher** n'écrit que `Etablissement` ; la carte apparaît, le compteur gagne un contact. Une fiche d'une structure « autres » n'est pas listée. Si Grist refuse l'écriture, la fenêtre le dit sous l'entrée.
+- [ ] **Doublon possible.** Une demande au nom d'une personne déjà dans l'annuaire sous une autre adresse porte l'encadré « Possible doublon », avec l'adresse et l'état de l'autre fiche. Rien n'est fusionné.
+- [ ] **Un laboratoire.** Écrire le domaine d'un laboratoire dans la cellule des domaines de l'établissement (`u-bordeaux.fr, labo.fr`) : un compte d'essai à cette adresse, sans fiche, voit « Créer ma fiche » et n'a que cet établissement à choisir. Retirer le domaine de cette ligne et l'écrire sur une ligne « autres » : le même compte lit « Votre structure n’est pas un établissement du PUI », sans bouton.
+- [ ] **Téléphone.** La fenêtre « À traiter » tient dans l'écran, la liste déroulante s'ouvre sans cacher les boutons, sans défilement horizontal.
+- [ ] **Console.** Aucune adresse e-mail, aucune erreur rouge, pendant tout ce qui précède.
