@@ -25,7 +25,7 @@ import { createPendingColumn, createResponsibleColumn } from './schema.js';
 import { describeCreated, describeHiddenFiche, describePending, describePresence, describeUnknownAccount, setPresence, PresenceError } from './presence.js';
 import { describeGate } from './gate.js';
 import { createGatePanel } from './gate-ui.js';
-import { RequestError, approveRequest, attachFiche, describeRequests, describeUnlinked, refuseRequest } from './requests.js';
+import { RequestError, approveRequest, attachFiche, describeRequests, describeUnlinked, hideFiche, refuseRequest } from './requests.js';
 import { createRequestsDialog } from './requests-ui.js';
 import { createAccountBar } from './account-ui.js';
 import { createEmptyState, createStatusBanner } from './status-ui.js';
@@ -636,6 +636,7 @@ function requestMessage(result, request) {
   const who = request.name;
   if (result.status === 'validated') return result.corrected ? `La fiche de ${who} est validée, avec l'établissement que vous avez choisi.` : `La fiche de ${who} est validée.`;
   if (result.status === 'attached') return `La fiche de ${who} est rattachée à son établissement.`;
+  if (result.status === 'hidden') return `La fiche de ${who} est masquée\u00a0: «\u00a0Accepte d'apparaître\u00a0» est décoché dans BDD. Elle est dans les fiches masquées sans établissement.`;
   if (result.status === 'refused') return `La demande de ${who} est refusée et supprimée.`;
   if (request.problem) return `La fiche de ${who} n'était plus à rattacher : un autre administrateur s'en est occupé.`;
   return `La demande de ${who} n'était plus à traiter : un autre administrateur s'en est occupé.`;
@@ -649,12 +650,15 @@ async function decideRequest(kind, request, { etablissement = null } = {}) {
   try {
     if (kind === 'approve') result = await approveRequest(window.grist.docApi, request, { etablissement });
     else if (kind === 'attach') result = await attachFiche(window.grist.docApi, request, etablissement);
+    else if (kind === 'hide') result = await hideFiche(window.grist.docApi, request);
     else result = await refuseRequest(window.grist.docApi, request);
   } catch (error) {
     if (error instanceof RequestError) throw error;
     console.error('[PROFIL] Erreur inattendue :', error);
     throw new Error('La demande n\'a pas pu être traitée. Le détail est dans la console du navigateur.');
   }
+  // Grist a enregistré la case décochée : la liste le montre même si la relecture échoue (comme l'interrupteur de présence).
+  if (result.status === 'hidden') state.people?.rememberConsent([request.id], false);
   const outcome = await reloadDirectory();
   const stale = outcome === 'failed' ? ' L\'annuaire n\'a pas pu être rechargé : la liste n\'est peut-être plus à jour.' : '';
   return { message: requestMessage(result, request) + stale };
